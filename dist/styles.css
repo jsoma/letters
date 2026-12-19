@@ -111,29 +111,26 @@ a:focus-visible {
 }
 
 .brand {
-  flex: 0 0 218px;
+  flex: 0 0 186px;
   padding-top: 2px;
 }
 
 .brand-wordmark {
   display: block;
   font-family: var(--font-display);
-  font-size: 21px;
+  font-size: 29px;
   font-weight: 800;
   font-variation-settings: "SOFT" 50, "WONK" 1;
-  line-height: 1.08;
-  letter-spacing: -0.028em;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
   color: var(--ink-primary);
   text-decoration: none;
-  text-wrap: balance;
 }
 
 .brand-shake {
-  display: block;
-  margin-top: 2px;
   font-style: italic;
   font-weight: 800;
-  color: var(--vermilion);
+  color: inherit;
 }
 
 .vibe-column {
@@ -1917,11 +1914,11 @@ a:focus-visible {
   }
 
   .brand {
-    flex-basis: 196px;
+    flex-basis: 168px;
   }
 
   .brand-wordmark {
-    font-size: 19px;
+    font-size: 25px;
   }
 
   .workspace {
