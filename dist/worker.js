@@ -7,7 +7,7 @@
 
 import { WordPieceTokenizer } from "./wordpiece.js";
 
-const CACHE_NAME = "lexicon-static-v1";
+const CACHE_NAME = "wordsearch-static-v1";
 const ALPHA_RE = /[^a-z]+/g;
 const JS_REGEX_RE = /^\/(.*)\/([gimsuydv]*)$/s;
 const DOMAIN_NORM_RE = /[-_\s]+/g;
@@ -465,6 +465,7 @@ export class StaticLexiconEngine {
     this.embedder = embedder || null;
     this._embedderReadyPromise = null;
     this._cSynCache = new Map();
+    this._randomPool = null;
 
     // Int8 quantized gloss matrix (stays compact in RAM; zero Float32 matrix expansion)
     this.glossInt8 = glossVecs.data;
@@ -1909,6 +1910,79 @@ export class StaticLexiconEngine {
   }
 
   /**
+   * Pick a curated random single-word noun jump target from the lexicon.
+   */
+  randomWord({ exclude_words = [] } = {}) {
+    if (this.n === 0) return null;
+
+    if (!this._randomPool) {
+      const strict = [];
+      const alphaRe = /^[a-z]+$/;
+      for (let i = 0; i < this.n; i++) {
+        if (
+          this.pos[i] === "noun" &&
+          this.ngrams[i] === 1 &&
+          this.zipf[i] >= 2.0 &&
+          this.zipf[i] <= 4.6 &&
+          this.domain[i].length > 0 &&
+          this.gloss[i].length > 0 &&
+          this.length[i] >= 4 &&
+          this.length[i] <= 14 &&
+          this.neighbors[i].length >= 2 &&
+          alphaRe.test(this.words[i])
+        ) {
+          strict.push(i);
+        }
+      }
+
+      if (strict.length > 0) {
+        this._randomPool = strict;
+      } else {
+        const relaxed = [];
+        for (let i = 0; i < this.n; i++) {
+          if (
+            this.pos[i] === "noun" &&
+            this.ngrams[i] === 1 &&
+            this.gloss[i].length > 0 &&
+            alphaRe.test(this.words[i])
+          ) {
+            relaxed.push(i);
+          }
+        }
+        this._randomPool = relaxed.length > 0 ? relaxed : Array.from({ length: this.n }, (_, i) => i);
+      }
+    }
+
+    const excludeSet = new Set(
+      (Array.isArray(exclude_words) ? exclude_words : [])
+        .map((w) => String(w || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+
+    let candidates = this._randomPool;
+    if (excludeSet.size > 0) {
+      const filtered = [];
+      for (let i = 0; i < this._randomPool.length; i++) {
+        const idx = this._randomPool[i];
+        if (!excludeSet.has(this.wordsLower[idx])) {
+          filtered.push(idx);
+        }
+      }
+      if (filtered.length > 0) {
+        candidates = filtered;
+      }
+    }
+
+    const pickedIdx = candidates[Math.floor(Math.random() * candidates.length)];
+    return {
+      id: this.ids[pickedIdx],
+      word: this.words[pickedIdx],
+      domain: this.domain[pickedIdx],
+      gloss: this.gloss[pickedIdx],
+    };
+  }
+
+  /**
    * Return full inspector payload for an entry by numeric ID or word string.
    */
   getWord(idOrWord) {
@@ -2191,17 +2265,17 @@ if (IS_WEB_WORKER) {
 
   async function initOnnxEmbedder(activeEngine) {
     try {
-      emitProgress("model", 5, "Loading neural encoder…");
+      emitProgress("model", 5, "Loading encoder…");
       const [ort, tokBytes, modelBytes] = await Promise.all([
         loadOrtModule(),
         fetchCachedBytes("./model/tokenizer.json"),
         fetchCachedBytes("./model/model_quantized.onnx", (rec, tot) => {
           const frac = tot > 0 ? Math.min(1, rec / tot) : 0.5;
-          emitProgress("model", 10 + frac * 75, `Loading neural encoder… ${Math.round(frac * 100)}%`);
+          emitProgress("model", 10 + frac * 75, "Loading encoder…");
         }),
       ]);
 
-      emitProgress("model", 88, "Initializing WASM encoder…");
+      emitProgress("model", 88, "Loading encoder…");
       const tokJson = JSON.parse(new TextDecoder("utf-8").decode(tokBytes));
       const tokenizer = new WordPieceTokenizer(tokJson);
 
@@ -2216,12 +2290,12 @@ if (IS_WEB_WORKER) {
 
       const embedder = new WasmOnnxEmbedder(ort, session, tokenizer, { cacheSize: 2048 });
       activeEngine.setEmbedder(embedder);
-      emitProgress("model_ready", 100, "Neural encoder ready");
+      emitProgress("model_ready", 100, "Ready");
       self.postMessage({ type: "model_ready", ready: true });
       return embedder;
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
-      emitProgress("model_ready", 100, "Lexicon ready (in-vocab mode)");
+      emitProgress("model_ready", 100, "Ready");
       self.postMessage({ type: "model_ready", ready: false, error: msg });
       return null;
     }
@@ -2232,7 +2306,7 @@ if (IS_WEB_WORKER) {
     if (initPromise) return initPromise;
 
     initPromise = (async () => {
-      emitProgress("data", 2, "Downloading lexicon…");
+      emitProgress("data", 2, "Loading…");
 
       // Weighted byte progress across the 6 data files (~53.2 MB total)
       const assetDefs = [
@@ -2260,7 +2334,7 @@ if (IS_WEB_WORKER) {
         const pct = Math.min(90, Math.round((sumRec / Math.max(1, sumTot)) * 90));
         if (pct !== lastPct) {
           lastPct = pct;
-          emitProgress("data", pct, `Downloading lexicon… ${pct}%`);
+          emitProgress("data", pct, "Loading…");
         }
       };
 
@@ -2276,7 +2350,7 @@ if (IS_WEB_WORKER) {
         })
       );
 
-      emitProgress("data", 92, "Indexing lexicon…");
+      emitProgress("data", 92, "Loading…");
       const decoder = new TextDecoder("utf-8");
 
       const [lexBytes, domBytes, graphBytes] = await Promise.all([
@@ -2302,7 +2376,7 @@ if (IS_WEB_WORKER) {
       });
 
       engine = built;
-      emitProgress("data_ready", 100, "Lexicon ready");
+      emitProgress("data_ready", 100, "Ready");
 
       // Kick off ONNX WASM encoder loading right after data is ready (non-blocking for first search!)
       const modelPromise = initOnnxEmbedder(built);
@@ -2337,6 +2411,13 @@ if (IS_WEB_WORKER) {
           self.postMessage({ id, ok: false, error: "Word not found" });
         } else {
           self.postMessage({ id, ok: true, data: detail });
+        }
+      } else if (type === "random") {
+        const picked = eng.randomWord(payload || {});
+        if (!picked) {
+          self.postMessage({ id, ok: false, error: "No random word available" });
+        } else {
+          self.postMessage({ id, ok: true, data: picked });
         }
       } else {
         self.postMessage({ id, ok: false, error: `Unknown worker message type: ${type}` });

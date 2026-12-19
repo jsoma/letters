@@ -16,6 +16,8 @@ import {
   parseGlossVecsBin,
 } from "../dist/worker.js";
 import {
+  OPENROUTER_KEY_STORAGE,
+  OPENROUTER_MODEL_STORAGE,
   buildOpenRouterPrompt,
   checkRegistryAvailability,
   normalizePackageName,
@@ -782,6 +784,9 @@ test("search engine supports senses, steer_toward/away, compass, domains, PPR, r
 // ---------------------------------------------------------------------------
 
 test("OpenRouter prompt builder, JSON angle parser, and CORS availability checker", async () => {
+  assert.equal(OPENROUTER_KEY_STORAGE, "wordsearch_openrouter_key");
+  assert.equal(OPENROUTER_MODEL_STORAGE, "wordsearch_openrouter_model");
+
   const prompt = buildOpenRouterPrompt(
     [
       { text: "ledger", mode: "focus" },
@@ -792,7 +797,8 @@ test("OpenRouter prompt builder, JSON angle parser, and CORS availability checke
   );
   assert.match(prompt, /ledger, printing/);
   assert.match(prompt, /Avoid concepts related to: crypto/);
-  assert.match(prompt, /concrete physical objects/);
+  assert.match(prompt, /concrete adjacent domains/);
+  assert.ok(!/workshop craft|hand tools|raw materials/i.test(prompt), "Prompt should not be biased toward craft");
 
   // Parse markdown-fenced JSON with leading bullets, duplicates, and seed repetition
   const rawLlm = [
@@ -849,4 +855,40 @@ test("OpenRouter prompt builder, JSON angle parser, and CORS availability checke
   assert.equal(avail["free-a"].npm, "free");
   assert.equal(avail["err-pkg"].pypi, "unknown");
   assert.equal(avail["err-pkg"].npm, "unknown");
+});
+
+// ---------------------------------------------------------------------------
+// 6. Randomize Jump Target (`engine.randomWord`)
+// ---------------------------------------------------------------------------
+
+test("engine.randomWord returns curated in-vocab jump targets and respects exclude_words", () => {
+  const { engine } = buildSyntheticFixture();
+
+  // In buildSyntheticFixture, entry 4 ("folio") has 2 neighbors [0, 5] and matches strict criteria.
+  // Give entry 3 ("vellum") 2 neighbors as well so the strict pool has exactly ["vellum", "folio"].
+  engine.neighbors[3] = [0, 4];
+  engine._randomPool = null;
+
+  const picked1 = engine.randomWord();
+  assert.ok(picked1);
+  assert.ok(["vellum", "folio"].includes(picked1.word), `Unexpected pick: ${picked1.word}`);
+  assert.equal(typeof picked1.id, "number");
+  assert.ok(picked1.domain.length > 0);
+  assert.ok(picked1.gloss.length > 0);
+
+  // Excluding "folio" must always return "vellum"
+  for (let i = 0; i < 15; i++) {
+    const picked = engine.randomWord({ exclude_words: ["folio"] });
+    assert.equal(picked.word, "vellum");
+  }
+
+  // Excluding "vellum" (case-insensitive) must always return "folio"
+  for (let i = 0; i < 15; i++) {
+    const picked = engine.randomWord({ exclude_words: ["VELLUM"] });
+    assert.equal(picked.word, "folio");
+  }
+
+  // Excluding everything falls back gracefully rather than returning null
+  const fallback = engine.randomWord({ exclude_words: ["vellum", "folio"] });
+  assert.ok(fallback && ["vellum", "folio"].includes(fallback.word));
 });

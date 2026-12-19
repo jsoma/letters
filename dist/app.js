@@ -1,5 +1,5 @@
 /**
- * Lexicon — 100% Pure Static Frontend (zero Python backend).
+ * wordsearch — 100% Pure Static Frontend (zero Python backend).
  *
  * - Runs all semantic search, regex pre-filtering, Wiktionary PPR, domain centroids,
  *   and ONNX Runtime Web WASM embedding inside `./worker.js`.
@@ -10,13 +10,15 @@
  */
 
 export const DEFAULT_OPENROUTER_MODEL = "google/gemini-2.5-flash-lite";
-export const OPENROUTER_KEY_STORAGE = "lexicon_openrouter_key";
-export const OPENROUTER_MODEL_STORAGE = "lexicon_openrouter_model";
+export const OPENROUTER_KEY_STORAGE = "wordsearch_openrouter_key";
+export const OPENROUTER_MODEL_STORAGE = "wordsearch_openrouter_model";
+const LEGACY_OPENROUTER_KEY_STORAGE = "lexicon_openrouter_key";
+const LEGACY_OPENROUTER_MODEL_STORAGE = "lexicon_openrouter_model";
 export const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
 export const OPENROUTER_SYSTEM_MSG =
   "You output only valid JSON arrays of {label, query} objects describing concrete " +
-  "craft, material, tool, and historical naming domains.";
+  "adjacent domains, objects, parts, materials, places, or related fields.";
 
 const FENCE_RE = /^```(?:json)?\s*|\s*```$/gi;
 const LEAD_NUM_RE = /^\s*(?:[-*•]|\d+[.)])\s*/;
@@ -24,7 +26,7 @@ const SLUG_RE = /[^a-z0-9-]+/g;
 const MULTI_DASH_RE = /-{2,}/g;
 
 /**
- * Build the exact concrete-craft `{label, query}` OpenRouter prompt.
+ * Build the OpenRouter `{label, query}` prompt for concrete adjacent domains.
  */
 export function buildOpenRouterPrompt(seeds, count = 8) {
   const positives = [];
@@ -41,19 +43,18 @@ export function buildOpenRouterPrompt(seeds, count = 8) {
       else positives.push(t);
     }
   }
-  const posStr = positives.length > 0 ? positives.join(", ") : "craft, tools, naming";
+  const posStr = positives.length > 0 ? positives.join(", ") : "objects, places, fields";
   const avoidClause =
     negatives.length > 0 ? ` Avoid concepts related to: ${negatives.join(", ")}.` : "";
   return (
-    `Given these naming seed concepts: ${posStr}.${avoidClause} ` +
-    `Propose ${count} distinct lateral angles grounded in concrete physical objects, ` +
-    `raw materials, hand tools, workshop craft, historical artifacts, measurements, ` +
-    `marks, or related professions connected to the seeds. ` +
+    `Given these seed concepts: ${posStr}.${avoidClause} ` +
+    `Propose ${count} distinct lateral angles grounded in concrete adjacent domains, ` +
+    `physical objects, parts, materials, places, instruments, or related fields connected to the seeds. ` +
     `Do NOT return direct synonyms of the seeds, do NOT repeat the seed words, ` +
     `and do NOT invent poetic or fantasy titles like 'Cosmic Record' or 'Memory Palace'. ` +
     `Return ONLY a valid JSON array of ${count} objects with exact keys ` +
     `{"label": "2-3 word plain domain", ` +
-    `"query": "8-10 concrete dictionary-style nouns and materials, comma-separated"}.`
+    `"query": "8-10 concrete dictionary-style nouns, comma-separated"}.`
   );
 }
 
@@ -246,7 +247,8 @@ export async function checkRegistryAvailability(
 
 if (typeof document !== "undefined" && typeof window !== "undefined") {
   const PAGE_SIZE = 50;
-  const SHORTLIST_STORAGE_KEY = "lexicon_shortlist_v1";
+  const SHORTLIST_STORAGE_KEY = "wordsearch_shortlist_v1";
+  const LEGACY_SHORTLIST_STORAGE_KEY = "lexicon_shortlist_v1";
   const SVG_NS = "http://www.w3.org/2000/svg";
   const AVAILABILITY_RETRY_MS = 15000;
 
@@ -337,6 +339,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   let searchSeq = 0;
   let inspectSeq = 0;
   let anglesSeq = 0;
+  let randomizeSeq = 0;
   let hoverInspectTimer = null;
   let steerDebounceTimer = null;
   let regexDebounceTimer = null;
@@ -353,6 +356,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     vibeBar: document.getElementById("vibeBar"),
     vibePills: document.getElementById("vibePills"),
     vibeInput: document.getElementById("vibeInput"),
+    randomizeBtn: document.getElementById("randomizeBtn"),
     expandAnglesBtn: document.getElementById("expandAnglesBtn"),
 
     settingsAnchor: document.getElementById("settingsAnchor"),
@@ -431,6 +435,14 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     copyListBtn: document.getElementById("copyListBtn"),
     shortlistEmpty: document.getElementById("shortlistEmpty"),
     shortlistList: document.getElementById("shortlistList"),
+
+    fontModal: document.getElementById("fontModal"),
+    fontModalForm: document.getElementById("fontModalForm"),
+    fontModalInput: document.getElementById("fontModalInput"),
+    fontScopeGroup: document.getElementById("fontScopeGroup"),
+    fontModalReset: document.getElementById("fontModalReset"),
+    fontModalApply: document.getElementById("fontModalApply"),
+    fontModalStatus: document.getElementById("fontModalStatus"),
   };
 
   // -------------------------------------------------------------------------
@@ -457,7 +469,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
               type: "progress",
               phase: "model_ready",
               pct: 100,
-              detail: msg.ready ? "Ready" : "Lexicon ready",
+              detail: "Ready",
             });
           }
           return;
@@ -491,13 +503,11 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     }
   }
 
-  let dataProgressFinished = false;
-
   function handleWorkerProgress(msg) {
     if (!el.loadProgress) return;
     const phase = msg.phase || "data";
     const pct = Math.max(0, Math.min(100, Math.round(Number(msg.pct || 0))));
-    const detail = msg.detail || "Downloading lexicon…";
+    const detail = msg.detail || "Loading…";
 
     clearTimeout(progressHideTimer);
 
@@ -507,15 +517,14 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       el.loadProgressFill.style.width = `${pct}%`;
       el.loadProgressPct.textContent = `${pct}%`;
     } else if (phase === "data_ready") {
-      dataProgressFinished = true;
       el.loadProgressFill.style.width = "100%";
       el.loadProgressPct.textContent = "100%";
-      el.loadProgressLabel.textContent = "Lexicon ready";
+      el.loadProgressLabel.textContent = "Ready";
       progressHideTimer = setTimeout(() => {
-        if (el.loadProgressLabel.textContent === "Lexicon ready") {
+        if (el.loadProgressLabel.textContent === "Ready") {
           el.loadProgress.hidden = true;
         }
-      }, 450);
+      }, 350);
     } else if (phase === "model") {
       el.loadProgress.hidden = false;
       el.loadProgressLabel.textContent = detail;
@@ -524,10 +533,10 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     } else if (phase === "model_ready") {
       el.loadProgressFill.style.width = "100%";
       el.loadProgressPct.textContent = "100%";
-      el.loadProgressLabel.textContent = detail;
+      el.loadProgressLabel.textContent = "Ready";
       progressHideTimer = setTimeout(() => {
         el.loadProgress.hidden = true;
-      }, 350);
+      }, 300);
     }
   }
 
@@ -538,7 +547,9 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   // -------------------------------------------------------------------------
   function getOpenRouterKey() {
     try {
-      return (localStorage.getItem(OPENROUTER_KEY_STORAGE) || "").trim();
+      const current = localStorage.getItem(OPENROUTER_KEY_STORAGE);
+      if (current !== null) return current.trim();
+      return (localStorage.getItem(LEGACY_OPENROUTER_KEY_STORAGE) || "").trim();
     } catch {
       return "";
     }
@@ -546,7 +557,10 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
 
   function getOpenRouterModel() {
     try {
-      return (localStorage.getItem(OPENROUTER_MODEL_STORAGE) || "").trim() || DEFAULT_OPENROUTER_MODEL;
+      const current = localStorage.getItem(OPENROUTER_MODEL_STORAGE);
+      if (current !== null && current.trim()) return current.trim();
+      const legacy = (localStorage.getItem(LEGACY_OPENROUTER_MODEL_STORAGE) || "").trim();
+      return legacy || DEFAULT_OPENROUTER_MODEL;
     } catch {
       return DEFAULT_OPENROUTER_MODEL;
     }
@@ -560,6 +574,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
         localStorage.setItem(OPENROUTER_KEY_STORAGE, cleanKey);
       } else {
         localStorage.removeItem(OPENROUTER_KEY_STORAGE);
+        localStorage.removeItem(LEGACY_OPENROUTER_KEY_STORAGE);
       }
       localStorage.setItem(OPENROUTER_MODEL_STORAGE, cleanModel);
     } catch {
@@ -572,6 +587,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     try {
       localStorage.removeItem(OPENROUTER_KEY_STORAGE);
       localStorage.removeItem(OPENROUTER_MODEL_STORAGE);
+      localStorage.removeItem(LEGACY_OPENROUTER_KEY_STORAGE);
+      localStorage.removeItem(LEGACY_OPENROUTER_MODEL_STORAGE);
     } catch {
       // Ignore
     }
@@ -584,9 +601,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       el.settingsKeyDot.hidden = !hasKey;
     }
     if (el.settingsBtn) {
-      el.settingsBtn.title = hasKey
-        ? "OpenRouter API key configured (click to edit)"
-        : "OpenRouter API settings (for optional LLM angles)";
+      el.settingsBtn.title = hasKey ? "OpenRouter key saved" : "OpenRouter settings";
     }
   }
 
@@ -747,7 +762,9 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   // -------------------------------------------------------------------------
   function loadShortlist() {
     try {
-      const raw = localStorage.getItem(SHORTLIST_STORAGE_KEY);
+      const raw =
+        localStorage.getItem(SHORTLIST_STORAGE_KEY) ??
+        localStorage.getItem(LEGACY_SHORTLIST_STORAGE_KEY);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
@@ -833,10 +850,10 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       labelBtn.className = "vibe-pill-btn";
       labelBtn.title =
         seed.mode === "focus"
-          ? "Focused pivot (click to convert to pinned anchor)"
+          ? "Focus (click to pin)"
           : seed.mode === "pin"
-            ? "Pinned anchor (click to set as focused pivot)"
-            : "Repelled vibe (click to convert to pinned anchor)";
+            ? "Pin (click to focus)"
+            : "Repel (click to pin)";
 
       const prefix = document.createElement("span");
       prefix.className = "vibe-pill-prefix";
@@ -1064,7 +1081,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     if (state.anglesLoading && state.angles.length === 0) {
       const status = document.createElement("span");
       status.className = "angles-status";
-      status.textContent = "Expanding LLM spark angles…";
+      status.textContent = "Loading angles…";
       el.anglesChips.appendChild(status);
       el.refreshAnglesBtn.hidden = true;
       return;
@@ -1082,10 +1099,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     if (state.angles.length === 0) {
       const status = document.createElement("span");
       status.className = "angles-status";
-      status.textContent =
-        state.seeds.length === 0
-          ? "Add a vibe word above to generate LLM spark angles."
-          : "No LLM spark angles returned for current seeds.";
+      status.textContent = state.seeds.length === 0 ? "Add a seed word." : "No angles.";
       el.anglesChips.appendChild(status);
       el.refreshAnglesBtn.hidden = state.seeds.length === 0;
       return;
@@ -1186,8 +1200,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     if (state.trail.length === 0) {
       const ph = document.createElement("span");
       ph.className = "crumb-placeholder";
-      ph.textContent =
-        state.seeds.length > 0 ? "active exploration" : "browsing full lexicon";
+      ph.textContent = state.seeds.length > 0 ? "active" : "all";
       el.breadcrumbs.appendChild(ph);
       return;
     }
@@ -1410,12 +1423,11 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     if (state.items.length === 0) {
       el.emptyState.hidden = false;
       if (state.regexError) {
-        el.emptyTitle.textContent = "Invalid regular expression";
+        el.emptyTitle.textContent = "Invalid regex";
         el.emptyBody.textContent = state.regexError;
       } else {
-        el.emptyTitle.textContent = "No matching specimens";
-        el.emptyBody.textContent =
-          "Try widening your regex pattern, adjusting obscurity, or clearing a filter.";
+        el.emptyTitle.textContent = "No matches";
+        el.emptyBody.textContent = "Adjust filters or clear regex.";
       }
       renderStreamFooter();
       return;
@@ -1446,13 +1458,11 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
 
   function renderStreamFooter() {
     if (state.isSearching) {
-      el.streamStatus.textContent = state.workerReady
-        ? "Searching lexicon…"
-        : "Loading static lexicon…";
+      el.streamStatus.textContent = state.workerReady ? "Searching…" : "Loading…";
       return;
     }
     if (state.isLoadingMore) {
-      el.streamStatus.textContent = `Showing ${formatNumber(state.items.length)} of ${formatNumber(state.totalMatching)} matching · loading more…`;
+      el.streamStatus.textContent = `${formatNumber(state.items.length)} / ${formatNumber(state.totalMatching)} · loading…`;
       return;
     }
     if (state.items.length === 0) {
@@ -1460,9 +1470,9 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       return;
     }
     if (state.hasMore) {
-      el.streamStatus.textContent = `Showing ${formatNumber(state.items.length)} of ${formatNumber(state.totalMatching)} matching · scroll for more`;
+      el.streamStatus.textContent = `${formatNumber(state.items.length)} / ${formatNumber(state.totalMatching)}`;
     } else {
-      el.streamStatus.textContent = `End of matching lexicon · ${formatNumber(state.items.length)} shown`;
+      el.streamStatus.textContent = `End · ${formatNumber(state.items.length)} shown`;
     }
   }
 
@@ -1815,9 +1825,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       state.hasMore = false;
       renderMatchMeta();
       renderStreamFull();
-      el.emptyTitle.textContent = "Could not load lexicon";
-      el.emptyBody.textContent =
-        err && err.message ? err.message : "Failed to initialize static Lexicon assets.";
+      el.emptyTitle.textContent = "Load failed";
+      el.emptyBody.textContent = err && err.message ? err.message : "Could not load data.";
     }
   }
 
@@ -1924,7 +1933,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       state.anglesLoading = false;
       renderAngles();
       openSettingsPopover({
-        hint: "Add an OpenRouter key to expand lateral angles",
+        hint: "Add an OpenRouter key.",
         focusKey: true,
         pendingAngles: true,
       });
@@ -1974,7 +1983,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       const headers = {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
-        "X-Title": "Lexicon Semantic Name Explorer",
+        "X-Title": "wordsearch",
       };
       if (window.location && window.location.origin && window.location.origin !== "null") {
         headers["HTTP-Referer"] = window.location.origin;
@@ -2290,6 +2299,47 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     runFreshSearch({ autoInspectFirst: false });
   }
 
+  async function randomizeExploration() {
+    const seq = ++randomizeSeq;
+    clearTimeout(steerDebounceTimer);
+    if (el.randomizeBtn) el.randomizeBtn.classList.add("is-loading");
+
+    try {
+      const excludeWords = state.seeds.map((s) => s.text);
+      const picked = await workerClient.call("random", { exclude_words: excludeWords });
+      if (seq !== randomizeSeq || !picked || !picked.word) return;
+
+      const nextSeeds = [{ text: picked.word, mode: "focus" }];
+      state.seeds = nextSeeds;
+      state.trail = [{ label: picked.word, seeds: cloneSeeds(nextSeeds) }];
+      state.steerToward = "";
+      state.steerAway = "";
+      state.selectedDomains.clear();
+      state.suggestedDomains = [];
+      state.focusSenses = null;
+      clearLlmAnglesState();
+      state.excludeIds = [];
+      excludeIdsByWord.clear();
+      state.activeId = null;
+      state.activeWord = null;
+      state.inspected = null;
+
+      renderVibePills();
+      syncSteeringControls();
+      renderSensesAndDomains();
+      renderAngles();
+      renderBreadcrumbs();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      runFreshSearch({ autoInspectFirst: true });
+    } catch {
+      // Ignore transient random failure before init completes
+    } finally {
+      if (seq === randomizeSeq && el.randomizeBtn) {
+        el.randomizeBtn.classList.remove("is-loading");
+      }
+    }
+  }
+
   function clearExploration() {
     clearTimeout(steerDebounceTimer);
     state.seeds = [];
@@ -2404,10 +2454,10 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
 
     if (copied) {
       clearTimeout(copyFeedbackTimer);
-      el.copyListBtn.textContent = "Copied!";
+      el.copyListBtn.textContent = "Copied";
       el.copyListBtn.classList.add("is-copied");
       copyFeedbackTimer = setTimeout(() => {
-        el.copyListBtn.textContent = "Copy list";
+        el.copyListBtn.textContent = "Copy";
         el.copyListBtn.classList.remove("is-copied");
       }, 1800);
     }
@@ -2517,6 +2567,14 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       }
     });
 
+    // Randomize jump button
+    if (el.randomizeBtn) {
+      el.randomizeBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        randomizeExploration();
+      });
+    }
+
     // Explicit click-only LLM Angles toggle (direct OpenRouter CORS)
     el.expandAnglesBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -2532,7 +2590,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       } else {
         if (!getOpenRouterKey()) {
           openSettingsPopover({
-            hint: "Add an OpenRouter key to expand lateral angles",
+            hint: "Add an OpenRouter key.",
             focusKey: true,
             pendingAngles: true,
           });
@@ -2738,8 +2796,244 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     // Shortlist Copy button
     el.copyListBtn.addEventListener("click", copyShortlistToClipboard);
 
+    // Cmd+R / Ctrl+R Google Font Switcher
+    const FONT_STORAGE_KEY = "wordsearch_font_override";
+    const FONT_TOKEN_MAP = {
+      jp: "JP",
+      kr: "KR",
+      sc: "SC",
+      tc: "TC",
+      hk: "HK",
+      ibm: "IBM",
+      biz: "BIZ",
+      ud: "UD",
+      udp: "UDP",
+      udpgothic: "UDPGothic",
+      udpmincho: "UDPMincho",
+      udgothic: "UDGothic",
+      udmincho: "UDMincho",
+      plus: "PLUS",
+      pt: "PT",
+      dm: "DM",
+      gt: "GT",
+    };
+    let fontModalOpen = false;
+    let fontScope = "all";
+
+    function setFontModalStatus(msg, isError = false) {
+      if (!el.fontModalStatus) return;
+      el.fontModalStatus.textContent = msg || "";
+      el.fontModalStatus.classList.toggle("is-error", Boolean(isError));
+    }
+
+    function syncFontScopeButtons() {
+      if (!el.fontScopeGroup) return;
+      for (const btn of el.fontScopeGroup.querySelectorAll(".font-scope-btn")) {
+        const active = btn.dataset.scope === fontScope;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+    }
+
+    function buildFontNameCandidates(raw) {
+      const cleaned = String(raw || "").trim().replace(/\s+/g, " ");
+      if (!cleaned) return [];
+      const titled = cleaned
+        .split(" ")
+        .map((w) => {
+          const lower = w.toLowerCase();
+          if (FONT_TOKEN_MAP[lower]) return FONT_TOKEN_MAP[lower];
+          return w.charAt(0).toUpperCase() + w.slice(1);
+        })
+        .join(" ");
+      if (titled === cleaned) return [cleaned];
+      return cleaned === cleaned.toLowerCase() ? [titled, cleaned] : [cleaned, titled];
+    }
+
+    function applyFontCssVars(family, scope) {
+      const root = document.documentElement.style;
+      root.removeProperty("--font-serif");
+      root.removeProperty("--font-sans");
+      root.removeProperty("--font-mono");
+      if (!family) return;
+      const safe = family.replace(/["\\]/g, "");
+      if (scope === "all") {
+        root.setProperty("--font-serif", `"${safe}", Georgia, serif`);
+        root.setProperty("--font-sans", `"${safe}", -apple-system, BlinkMacSystemFont, sans-serif`);
+      } else if (scope === "serif") {
+        root.setProperty("--font-serif", `"${safe}", Georgia, serif`);
+      } else if (scope === "sans") {
+        root.setProperty("--font-sans", `"${safe}", -apple-system, BlinkMacSystemFont, sans-serif`);
+      } else if (scope === "mono") {
+        root.setProperty("--font-mono", `"${safe}", ui-monospace, monospace`);
+      }
+    }
+
+    async function loadAndApplyGoogleFont(rawFamily, scope = "all", { persist = true } = {}) {
+      const candidates = buildFontNameCandidates(rawFamily);
+      if (candidates.length === 0) {
+        resetGoogleFont();
+        return true;
+      }
+      setFontModalStatus("Loading…");
+      let matchedFamily = null;
+      let matchedHref = null;
+      for (const cand of candidates) {
+        const encoded = encodeURIComponent(cand).replace(/%20/g, "+");
+        const urls = [
+          `https://fonts.googleapis.com/css2?family=${encoded}:wght@400;500;600;700&display=swap`,
+          `https://fonts.googleapis.com/css2?family=${encoded}:wght@400;700&display=swap`,
+          `https://fonts.googleapis.com/css2?family=${encoded}&display=swap`,
+        ];
+        for (const href of urls) {
+          try {
+            const res = await fetch(href, { mode: "cors" });
+            if (res.ok) {
+              matchedFamily = cand;
+              matchedHref = href;
+              break;
+            }
+          } catch {
+            // Try next fallback URL
+          }
+        }
+        if (matchedHref) break;
+      }
+
+      if (!matchedHref || !matchedFamily) {
+        setFontModalStatus(`Not found on Google Fonts: ${candidates[0]}`, true);
+        return false;
+      }
+
+      let link = document.getElementById("wsDynamicFontLink");
+      if (!link) {
+        link = document.createElement("link");
+        link.id = "wsDynamicFontLink";
+        link.rel = "stylesheet";
+        document.head.appendChild(link);
+      }
+      if (link.href !== matchedHref) {
+        await new Promise((resolve) => {
+          link.onload = resolve;
+          link.onerror = resolve;
+          link.href = matchedHref;
+        });
+      }
+
+      applyFontCssVars(matchedFamily, scope);
+      if (document.fonts && typeof document.fonts.load === "function") {
+        try {
+          await document.fonts.load(`16px "${matchedFamily}"`);
+        } catch {
+          // Ignore font load race
+        }
+      }
+      if (persist) {
+        try {
+          localStorage.setItem(FONT_STORAGE_KEY, JSON.stringify({ family: matchedFamily, scope }));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+      if (el.fontModalInput) el.fontModalInput.value = matchedFamily;
+      setFontModalStatus(`Applied: ${matchedFamily} (${scope})`);
+      return true;
+    }
+
+    function resetGoogleFont() {
+      applyFontCssVars(null, "all");
+      const link = document.getElementById("wsDynamicFontLink");
+      if (link) link.remove();
+      try {
+        localStorage.removeItem(FONT_STORAGE_KEY);
+      } catch {
+        // Ignore
+      }
+      if (el.fontModalInput) el.fontModalInput.value = "";
+      setFontModalStatus("Default: Zen Old Mincho + Zen Kaku Gothic New");
+    }
+
+    function openFontModal() {
+      if (!el.fontModal) return;
+      fontModalOpen = true;
+      el.fontModal.hidden = false;
+      syncFontScopeButtons();
+      if (el.fontModalInput) {
+        el.fontModalInput.focus();
+        el.fontModalInput.select();
+      }
+    }
+
+    function closeFontModal() {
+      if (!el.fontModal) return;
+      fontModalOpen = false;
+      el.fontModal.hidden = true;
+    }
+
+    // Restore persisted font override if present
+    try {
+      const savedFont = JSON.parse(localStorage.getItem(FONT_STORAGE_KEY) || "null");
+      if (savedFont && savedFont.family) {
+        fontScope = ["all", "serif", "sans", "mono"].includes(savedFont.scope) ? savedFont.scope : "all";
+        syncFontScopeButtons();
+        loadAndApplyGoogleFont(savedFont.family, fontScope, { persist: false });
+      }
+    } catch {
+      // Ignore malformed storage
+    }
+
+    if (el.fontModal) {
+      el.fontModal.addEventListener("click", (ev) => {
+        if (ev.target === el.fontModal) closeFontModal();
+      });
+    }
+    if (el.fontScopeGroup) {
+      el.fontScopeGroup.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".font-scope-btn");
+        if (!btn) return;
+        fontScope = btn.dataset.scope || "all";
+        syncFontScopeButtons();
+        if (el.fontModalInput && el.fontModalInput.value.trim()) {
+          loadAndApplyGoogleFont(el.fontModalInput.value, fontScope);
+        }
+      });
+    }
+    if (el.fontModalForm) {
+      el.fontModalForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const ok = await loadAndApplyGoogleFont(el.fontModalInput ? el.fontModalInput.value : "", fontScope);
+        if (ok) closeFontModal();
+      });
+    }
+    if (el.fontModalReset) {
+      el.fontModalReset.addEventListener("click", () => {
+        resetGoogleFont();
+      });
+    }
+
+    // Capture Cmd+R / Ctrl+R before browser reload
+    window.addEventListener(
+      "keydown",
+      (ev) => {
+        if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "r") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (fontModalOpen) {
+            closeFontModal();
+          } else {
+            openFontModal();
+          }
+        }
+      },
+      { capture: true }
+    );
+
     // Global keyboard shortcuts
     document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && fontModalOpen) {
+        closeFontModal();
+        return;
+      }
       if (ev.key === "Escape" && state.settingsOpen) {
         closeSettingsPopover();
         return;
@@ -2816,23 +3110,22 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
 
     renderLoadingSkeletons();
     el.matchCount.textContent = "loading…";
-    el.streamStatus.textContent = "Loading static lexicon…";
+    el.streamStatus.textContent = "Loading…";
 
     try {
       const stats = await workerClient.call("init");
       state.stats = stats;
       state.workerReady = true;
       if (stats && typeof stats.count === "number") {
-        el.brandReset.title = `Lexicon — ${formatNumber(stats.count)} entries across ${formatNumber(stats.domains_count || 0)} domains`;
+        el.brandReset.title = `wordsearch · ${formatNumber(stats.count)} entries`;
       }
       runFreshSearch({ autoInspectFirst: true });
     } catch (err) {
       state.isSearching = false;
       el.loadProgress.hidden = true;
       renderStreamFull();
-      el.emptyTitle.textContent = "Could not load lexicon";
-      el.emptyBody.textContent =
-        err && err.message ? err.message : "Failed to initialize static Lexicon assets.";
+      el.emptyTitle.textContent = "Load failed";
+      el.emptyBody.textContent = err && err.message ? err.message : "Could not load data.";
     }
   }
 
