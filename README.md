@@ -1,4 +1,4 @@
-# wordsearch
+# a large bag of letters – shaken! shaken!
 
 Pure static semantic name explorer over 100,000 English Wiktionary entries (83,000 unigrams, 16,073 bigrams, 927 trigrams). Runs completely in the browser with no backend server.
 

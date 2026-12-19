@@ -1,5 +1,5 @@
 /* ==========================================================================
-   wordsearch — Semantic Word Explorer
+   a large bag of letters – shaken! shaken!
    Warm Editorial Paper & Ink Design System
    ========================================================================== */
 
@@ -30,9 +30,10 @@
   --sage-hover: #225B47;
   --sage-tint: #ECF5F1;
 
-  --font-serif: "Zen Old Mincho", Georgia, serif;
-  --font-sans: "Zen Kaku Gothic New", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "M PLUS 1 Code", ui-monospace, monospace;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-serif: "Newsreader", Georgia, serif;
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Inconsolata", ui-monospace, monospace;
 
   --radius-sm: 5px;
   --radius-md: 7px;
@@ -110,19 +111,29 @@ a:focus-visible {
 }
 
 .brand {
-  flex: 0 0 186px;
-  padding-top: 9px;
+  flex: 0 0 218px;
+  padding-top: 2px;
 }
 
 .brand-wordmark {
-  display: inline-block;
-  font-family: var(--font-serif);
-  font-size: 28px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: -0.025em;
+  display: block;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 800;
+  font-variation-settings: "SOFT" 50, "WONK" 1;
+  line-height: 1.08;
+  letter-spacing: -0.028em;
   color: var(--ink-primary);
   text-decoration: none;
+  text-wrap: balance;
+}
+
+.brand-shake {
+  display: block;
+  margin-top: 2px;
+  font-style: italic;
+  font-weight: 800;
+  color: var(--vermilion);
 }
 
 .vibe-column {
@@ -1906,7 +1917,11 @@ a:focus-visible {
   }
 
   .brand {
-    flex-basis: 180px;
+    flex-basis: 196px;
+  }
+
+  .brand-wordmark {
+    font-size: 19px;
   }
 
   .workspace {

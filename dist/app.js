@@ -1,5 +1,5 @@
 /**
- * wordsearch — 100% Pure Static Frontend (zero Python backend).
+ * a large bag of letters – shaken! shaken! — 100% Pure Static Frontend (zero Python backend).
  *
  * - Runs all semantic search, regex pre-filtering, Wiktionary PPR, domain centroids,
  *   and ONNX Runtime Web WASM embedding inside `./worker.js`.
@@ -1983,7 +1983,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       const headers = {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
-        "X-Title": "wordsearch",
+        "X-Title": "a large bag of letters - shaken! shaken!",
       };
       if (window.location && window.location.origin && window.location.origin !== "null") {
         headers["HTTP-Referer"] = window.location.origin;
@@ -2852,15 +2852,18 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
 
     function applyFontCssVars(family, scope) {
       const root = document.documentElement.style;
+      root.removeProperty("--font-display");
       root.removeProperty("--font-serif");
       root.removeProperty("--font-sans");
       root.removeProperty("--font-mono");
       if (!family) return;
       const safe = family.replace(/["\\]/g, "");
       if (scope === "all") {
+        root.setProperty("--font-display", `"${safe}", Georgia, serif`);
         root.setProperty("--font-serif", `"${safe}", Georgia, serif`);
         root.setProperty("--font-sans", `"${safe}", -apple-system, BlinkMacSystemFont, sans-serif`);
       } else if (scope === "serif") {
+        root.setProperty("--font-display", `"${safe}", Georgia, serif`);
         root.setProperty("--font-serif", `"${safe}", Georgia, serif`);
       } else if (scope === "sans") {
         root.setProperty("--font-sans", `"${safe}", -apple-system, BlinkMacSystemFont, sans-serif`);
@@ -2950,7 +2953,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
         // Ignore
       }
       if (el.fontModalInput) el.fontModalInput.value = "";
-      setFontModalStatus("Default: Zen Old Mincho + Zen Kaku Gothic New");
+      setFontModalStatus("Default: Fraunces + Newsreader + IBM Plex Sans");
     }
 
     function openFontModal() {
@@ -3117,7 +3120,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       state.stats = stats;
       state.workerReady = true;
       if (stats && typeof stats.count === "number") {
-        el.brandReset.title = `wordsearch · ${formatNumber(stats.count)} entries`;
+        el.brandReset.title = `a large bag of letters – shaken! shaken! · ${formatNumber(stats.count)} entries`;
       }
       runFreshSearch({ autoInspectFirst: true });
     } catch (err) {
