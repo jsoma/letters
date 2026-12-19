@@ -4,7 +4,7 @@ Pure static semantic name explorer over 100,000 English Wiktionary entries (83,0
 
 ## Publish
 
-Deploy the `dist/` directory to any static host (GitHub Pages, Vercel, Cloudflare Pages, Netlify, S3). All asset URLs are relative (`./data/...`, `./model/...`, `./vendor/ort/...`), so it works both at domain root (`/`) and under a subpath (`/wordsearch/`).
+Deploy the `dist/` directory to any static host that allows files up to 40 MiB (GitHub Pages, Vercel, Netlify, S3; largest files are `dist/data/gloss_vecs.int8.bin` at 37.0 MiB and `dist/model/model_quantized.onnx` at 32.4 MiB, which exceed Cloudflare Pages' 25 MiB per-file limit without splitting or R2). All asset URLs are relative (`./data/...`, `./model/...`, `./vendor/ort/...`), so it works both at domain root (`/`) and under a subpath (`/wordsearch/`).
 
 Run locally:
 
