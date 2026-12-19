@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lexicon — Semantic Name Explorer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css" onerror="this.onerror=null;this.href='styles.css'">
+</head>
+<body>
+  <!-- Top Header & Vibe Bar -->
+  <header class="top-band">
+    <div class="container header-grid">
+      <div class="brand">
+        <a href="#top" id="brandReset" class="brand-wordmark" title="Lexicon — Semantic Name Explorer">Lexicon</a>
+        <p class="brand-subtitle">semantic name explorer</p>
+      </div>
+
+      <div class="vibe-column">
+        <div class="vibe-bar" id="vibeBar" role="group" aria-label="Semantic vibe seeds">
+          <div class="vibe-pills" id="vibePills"></div>
+          <input
+            type="text"
+            id="vibeInput"
+            class="vibe-input"
+            placeholder="Add a vibe word..."
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Add a vibe word (prefix with - to repel)"
+          >
+          <button
+            type="button"
+            id="expandAnglesBtn"
+            class="expand-angles-btn"
+            aria-expanded="false"
+            aria-controls="anglesRow"
+          >
+            <span>Expand angles</span>
+            <svg class="chevron-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="angles-row" id="anglesRow" hidden aria-label="Lateral exploration angles">
+          <div class="angles-chips" id="anglesChips"></div>
+          <button type="button" id="refreshAnglesBtn" class="angles-refresh-btn" title="Refresh lateral angles" hidden>
+            Refresh
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Slim Horizontal Filter Strip -->
+  <section class="filter-band" aria-label="Search filters">
+    <div class="container filter-strip">
+      <div class="regex-box" id="regexBox">
+        <input
+          type="text"
+          id="regexInput"
+          class="regex-input"
+          placeholder="/^[a-z]{4,7}$/"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Regex filter (press / to focus)"
+        >
+        <span class="match-count" id="matchCount" aria-live="polite">—</span>
+      </div>
+
+      <div class="slider-group">
+        <label class="slider-title" for="obscuritySlider">Obscurity</label>
+        <span class="slider-end">Common</span>
+        <input
+          type="range"
+          id="obscuritySlider"
+          class="editorial-slider"
+          min="0"
+          max="1"
+          step="0.01"
+          value="0.55"
+          aria-label="Obscurity: Common to Rare"
+        >
+        <span class="slider-end">Rare</span>
+      </div>
+
+      <div class="slider-group">
+        <label class="slider-title" for="lateralSlider">Lateral</label>
+        <span class="slider-end">Synonyms</span>
+        <input
+          type="range"
+          id="lateralSlider"
+          class="editorial-slider"
+          min="0"
+          max="1"
+          step="0.01"
+          value="0.65"
+          aria-label="Lateral distance: Synonyms to Craft and Adjacent"
+        >
+        <span class="slider-end">Craft/Adjacent</span>
+      </div>
+
+      <div class="filter-right">
+        <div class="segmented-control" id="posControl" role="group" aria-label="Part of speech filter">
+          <button type="button" class="seg-btn is-active" data-filter="noun" aria-pressed="true">Nouns</button>
+          <button type="button" class="seg-btn" data-filter="adj" aria-pressed="false">Adj</button>
+          <button type="button" class="seg-btn" data-filter="verb" aria-pressed="false">Verbs</button>
+          <button type="button" class="seg-btn" data-filter="phrase" aria-pressed="false">Phrases</button>
+        </div>
+
+        <button
+          type="button"
+          id="blendToggle"
+          class="blend-toggle"
+          data-blend="centroid"
+          title="Blend mode: Mix combines all active seeds into one centroid. Click to switch to Any (matches any single seed)."
+          aria-label="Toggle seed blend mode"
+        >
+          <span class="blend-label">Blend:</span>
+          <span class="blend-value" id="blendValue">Mix</span>
+        </button>
+      </div>
+    </div>
+    <div class="container regex-error-row" id="regexErrorRow" hidden>
+      <span class="regex-error-msg" id="regexErrorMsg" role="alert"></span>
+    </div>
+  </section>
+
+  <!-- Main Asymmetric Two-Column Workspace -->
+  <main class="container workspace" id="top">
+    <!-- Left Column: Breadcrumb Trail + Infinite Specimen Stream -->
+    <section class="stream-column" aria-label="Specimen candidates">
+      <div class="trail-bar">
+        <nav class="breadcrumbs" id="breadcrumbs" aria-label="Exploration trail"></nav>
+        <div class="trail-actions">
+          <span class="stream-timing" id="streamTiming" aria-hidden="true"></span>
+          <button type="button" id="clearAllBtn" class="clear-btn">Clear</button>
+        </div>
+      </div>
+
+      <div class="specimen-list" id="specimenList" role="list" aria-live="polite"></div>
+
+      <div class="empty-state" id="emptyState" hidden>
+        <p class="empty-title" id="emptyTitle">No matching specimens</p>
+        <p class="empty-body" id="emptyBody">Try widening your regex pattern, lowering obscurity, or clearing a filter.</p>
+        <button type="button" id="emptyResetBtn" class="secondary-btn">Reset filters</button>
+      </div>
+
+      <div class="stream-footer" id="streamFooter">
+        <span id="streamStatus">Loading lexicon…</span>
+      </div>
+      <div class="scroll-sentinel" id="scrollSentinel" aria-hidden="true"></div>
+    </section>
+
+    <!-- Right Sidebar: Sticky Inspector + Shortlist -->
+    <aside class="sidebar" aria-label="Word inspector and shortlist">
+      <!-- Inspector Card -->
+      <section class="card inspector-card" id="inspectorCard" aria-label="Word inspector">
+        <div class="card-eyebrow">INSPECTOR</div>
+
+        <div class="inspector-empty" id="inspectorEmpty">
+          <p>Select any specimen row to inspect its definitions and Wiktionary neighbors.</p>
+        </div>
+
+        <div class="inspector-content" id="inspectorContent" hidden>
+          <div class="inspector-head">
+            <h2 class="inspector-word" id="inspectorWord"></h2>
+            <button type="button" id="inspectorPivotBtn" class="pivot-btn">
+              <span>Pivot</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+
+          <div class="inspector-meta" id="inspectorMeta"></div>
+
+          <ol class="inspector-defs" id="inspectorDefs"></ol>
+
+          <div class="neighbors-section" id="neighborsSection" hidden>
+            <div class="card-eyebrow neighbors-eyebrow">WIKTIONARY NEIGHBORS</div>
+            <div class="neighbors-list" id="neighborsList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Shortlist Card -->
+      <section class="card shortlist-card" aria-label="Starred shortlist">
+        <div class="shortlist-head">
+          <h2 class="shortlist-title">Shortlist (<span id="shortlistCount">0</span>)</h2>
+          <button type="button" id="copyListBtn" class="copy-btn" disabled>Copy list</button>
+        </div>
+
+        <div class="shortlist-empty" id="shortlistEmpty">
+          Click <span class="empty-star" aria-hidden="true">★</span> on any specimen to save it here and check PyPI &amp; npm availability.
+        </div>
+
+        <ul class="shortlist-list" id="shortlistList"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <script defer src="/static/app.js" onerror="var s=document.createElement('script');s.src='app.js';document.head.appendChild(s);"></script>
+</body>
+</html>
