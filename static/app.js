@@ -9,28 +9,23 @@
   // Initial Showcase Seed & Application State
   // ---------------------------------------------------------------------------
   function defaultSeeds() {
-    return [
-      { text: "ledger", mode: "pin" },
-      { text: "printing", mode: "pin" },
-      { text: "vellum", mode: "focus" },
-    ];
+    return [{ text: "ledger", mode: "focus" }];
   }
 
   function cloneSeeds(seeds) {
-    return seeds.map((s) => ({ text: s.text, mode: s.mode }));
+    return seeds.map((s) => {
+      const out = { text: s.text, mode: s.mode };
+      if (typeof s.sense_idx === "number" && Number.isInteger(s.sense_idx) && s.sense_idx >= 0) {
+        out.sense_idx = s.sense_idx;
+      }
+      return out;
+    });
   }
 
   function defaultTrail() {
     return [
       {
         label: "ledger",
-        seeds: [
-          { text: "ledger", mode: "focus" },
-          { text: "printing", mode: "pin" },
-        ],
-      },
-      {
-        label: "vellum",
         seeds: defaultSeeds(),
       },
     ];
@@ -39,6 +34,16 @@
   const state = {
     seeds: defaultSeeds(),
     trail: defaultTrail(),
+
+    // Zero-LLM lateral steering controls
+    steerToward: "",
+    steerAway: "",
+    compass: "tactile",
+    selectedDomains: new Set(),
+    suggestedDomains: [],
+    focusSenses: null,
+
+    // Explicit click-only LLM spark angles
     angles: [],
     anglesProvider: "",
     activeAngles: new Map(),
@@ -83,6 +88,7 @@
   let searchAbort = null;
   let inspectAbort = null;
   let hoverInspectTimer = null;
+  let steerDebounceTimer = null;
   let regexDebounceTimer = null;
   let sliderDebounceTimer = null;
   let copyFeedbackTimer = null;
@@ -96,9 +102,26 @@
     vibePills: document.getElementById("vibePills"),
     vibeInput: document.getElementById("vibeInput"),
     expandAnglesBtn: document.getElementById("expandAnglesBtn"),
+
+    steerTowardField: document.getElementById("steerTowardField"),
+    steerTowardInput: document.getElementById("steerTowardInput"),
+    steerTowardClear: document.getElementById("steerTowardClear"),
+    steerAwayField: document.getElementById("steerAwayField"),
+    steerAwayInput: document.getElementById("steerAwayInput"),
+    steerAwayClear: document.getElementById("steerAwayClear"),
+    compassGroup: document.getElementById("compassGroup"),
+
+    steeringRowB: document.getElementById("steeringRowB"),
+    senseStrip: document.getElementById("senseStrip"),
+    senseStripLabel: document.getElementById("senseStripLabel"),
+    senseChips: document.getElementById("senseChips"),
+    domainsStrip: document.getElementById("domainsStrip"),
+    domainChips: document.getElementById("domainChips"),
+
     anglesRow: document.getElementById("anglesRow"),
     anglesChips: document.getElementById("anglesChips"),
     refreshAnglesBtn: document.getElementById("refreshAnglesBtn"),
+    dismissAnglesBtn: document.getElementById("dismissAnglesBtn"),
 
     regexBox: document.getElementById("regexBox"),
     regexInput: document.getElementById("regexInput"),
@@ -161,7 +184,12 @@
   }
 
   function seedsSignature(seeds) {
-    return seeds.map((s) => `${s.mode}:${s.text.toLowerCase()}`).join("|");
+    return seeds
+      .map((s) => {
+        const base = `${s.mode}:${s.text.toLowerCase()}`;
+        return typeof s.sense_idx === "number" ? `${base}#${s.sense_idx}` : base;
+      })
+      .join("|");
   }
 
   function normalizeAngleItem(raw) {
@@ -327,25 +355,28 @@
     if (state.posFilters.has("verb")) pos.push("verb");
     if (state.posFilters.has("phrase")) pos.push("phrase");
 
+    // Only send LLM angles when the user explicitly opened/expanded LLM sparks
     let angles = [];
-    if (state.activeAngles.size > 0) {
-      angles = Array.from(state.activeAngles.values()).map((a) => ({
-        label: a.label,
-        query: a.query,
-      }));
-    } else if (
-      Number(state.lateral) > 0.05 &&
-      state.angles.length > 0 &&
-      state.anglesLoadedKey === seedsSignature(state.seeds)
-    ) {
-      angles = state.angles.map((a) => ({
-        label: a.label,
-        query: a.query,
-      }));
+    if (state.anglesOpen && state.anglesLoadedKey === seedsSignature(state.seeds)) {
+      if (state.activeAngles.size > 0) {
+        angles = Array.from(state.activeAngles.values()).map((a) => ({
+          label: a.label,
+          query: a.query,
+        }));
+      } else if (Number(state.lateral) > 0.05 && state.angles.length > 0) {
+        angles = state.angles.map((a) => ({
+          label: a.label,
+          query: a.query,
+        }));
+      }
     }
 
     return {
       seeds: cloneSeeds(state.seeds),
+      steer_toward: state.steerToward.trim(),
+      steer_away: state.steerAway.trim(),
+      compass: state.compass || null,
+      domains: Array.from(state.selectedDomains),
       angles,
       regex: normalizeRegex(state.regexRaw),
       obscurity: Number(state.obscurity),
@@ -411,6 +442,187 @@
     }
   }
 
+  function syncSteeringControls() {
+    if (el.steerTowardInput.value !== state.steerToward) {
+      el.steerTowardInput.value = state.steerToward;
+    }
+    if (el.steerAwayInput.value !== state.steerAway) {
+      el.steerAwayInput.value = state.steerAway;
+    }
+
+    const hasToward = state.steerToward.trim().length > 0;
+    const hasAway = state.steerAway.trim().length > 0;
+    el.steerTowardField.classList.toggle("has-value", hasToward);
+    el.steerAwayField.classList.toggle("has-value", hasAway);
+    el.steerTowardClear.hidden = !hasToward;
+    el.steerAwayClear.hidden = !hasAway;
+
+    const pills = el.compassGroup.querySelectorAll(".compass-pill");
+    for (const pill of pills) {
+      const val = pill.dataset.compass;
+      const active = state.compass === val;
+      pill.classList.toggle("is-active", active);
+      pill.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+  }
+
+  function renderSensesAndDomains() {
+    // 1. Zero-LLM Sense Selector (when focused/primary seed has multiple senses)
+    const fs = state.focusSenses;
+    const senses = fs && Array.isArray(fs.senses) ? fs.senses : [];
+    const showSenses = senses.length > 1;
+
+    el.senseChips.textContent = "";
+    if (showSenses) {
+      el.senseStrip.hidden = false;
+      const senseWord = fs && typeof fs.word === "string" ? fs.word : "";
+      el.senseStripLabel.title = senseWord ? `Wiktionary senses for "${senseWord}"` : "Word senses";
+
+      const selectedIdx =
+        typeof fs.selected === "number" && Number.isInteger(fs.selected) ? fs.selected : 0;
+
+      senses.forEach((glossText, idx) => {
+        const cleanGloss = String(glossText || "").trim();
+        if (!cleanGloss) return;
+
+        const chip = document.createElement("button");
+        chip.type = "button";
+        const active = idx === selectedIdx;
+        chip.className = active ? "sense-chip is-active" : "sense-chip";
+        chip.setAttribute("aria-pressed", active ? "true" : "false");
+        chip.title = `${idx + 1}. ${cleanGloss}`;
+
+        const num = document.createElement("span");
+        num.className = "sense-chip-num";
+        num.textContent = `${idx + 1}.`;
+
+        const txt = document.createElement("span");
+        txt.className = "sense-chip-text";
+        txt.textContent = cleanGloss;
+
+        chip.appendChild(num);
+        chip.appendChild(txt);
+        chip.addEventListener("click", () => selectFocusSense(idx));
+        el.senseChips.appendChild(chip);
+      });
+    } else {
+      el.senseStrip.hidden = true;
+    }
+
+    // 2. Zero-LLM Adjacent Wiktionary Domains
+    const domainList = [];
+    const seenLower = new Set();
+
+    // Keep any explicitly selected domains visible first so active filters are always inspectable
+    for (const name of state.selectedDomains) {
+      const clean = String(name || "").trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seenLower.has(key)) continue;
+      seenLower.add(key);
+      const match = state.suggestedDomains.find(
+        (d) => d && typeof d.name === "string" && d.name.toLowerCase() === key
+      );
+      domainList.push({
+        name: match ? match.name : clean,
+        count: match && typeof match.count === "number" ? match.count : null,
+      });
+    }
+
+    for (const d of state.suggestedDomains) {
+      if (!d || typeof d.name !== "string") continue;
+      const clean = d.name.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seenLower.has(key)) continue;
+      seenLower.add(key);
+      domainList.push({
+        name: clean,
+        count: typeof d.count === "number" ? d.count : null,
+      });
+    }
+
+    const showDomains = domainList.length > 0;
+    el.domainChips.textContent = "";
+    if (showDomains) {
+      el.domainsStrip.hidden = false;
+      for (const dom of domainList) {
+        const active = hasSelectedDomain(dom.name);
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = active ? "domain-chip is-active" : "domain-chip";
+        chip.setAttribute("aria-pressed", active ? "true" : "false");
+        chip.textContent = dom.name;
+        chip.title =
+          dom.count !== null
+            ? `${dom.name} (${formatNumber(dom.count)} entries) — click to toggle`
+            : `Toggle adjacent domain: ${dom.name}`;
+        chip.addEventListener("click", () => toggleDomain(dom.name));
+        el.domainChips.appendChild(chip);
+      }
+    } else {
+      el.domainsStrip.hidden = true;
+    }
+
+    el.steeringRowB.hidden = !showSenses && !showDomains;
+  }
+
+  function hasSelectedDomain(name) {
+    const key = String(name || "").toLowerCase();
+    for (const d of state.selectedDomains) {
+      if (d.toLowerCase() === key) return true;
+    }
+    return false;
+  }
+
+  function toggleDomain(name) {
+    const clean = String(name || "").trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    let removed = false;
+    for (const existing of Array.from(state.selectedDomains)) {
+      if (existing.toLowerCase() === key) {
+        state.selectedDomains.delete(existing);
+        removed = true;
+      }
+    }
+    if (!removed) {
+      state.selectedDomains.add(clean);
+    }
+    renderSensesAndDomains();
+    runFreshSearch();
+  }
+
+  function selectFocusSense(senseIdx) {
+    if (typeof senseIdx !== "number" || !Number.isInteger(senseIdx) || senseIdx < 0) return;
+    let target = state.seeds.find((s) => s.mode === "focus");
+    if (!target && state.focusSenses && state.focusSenses.word) {
+      const fw = state.focusSenses.word.toLowerCase();
+      target = state.seeds.find((s) => s.text.toLowerCase() === fw);
+    }
+    if (!target) {
+      target = state.seeds.find((s) => s.mode === "pin");
+    }
+    if (!target) return;
+
+    const currentSelected =
+      typeof target.sense_idx === "number"
+        ? target.sense_idx
+        : state.focusSenses && typeof state.focusSenses.selected === "number"
+          ? state.focusSenses.selected
+          : 0;
+    if (currentSelected === senseIdx) return;
+
+    target.sense_idx = senseIdx;
+    if (state.focusSenses) {
+      state.focusSenses = { ...state.focusSenses, selected: senseIdx };
+    }
+    clearLlmAnglesState();
+    renderSensesAndDomains();
+    renderAngles();
+    runFreshSearch();
+  }
+
   function renderAngles() {
     el.expandAnglesBtn.setAttribute("aria-expanded", state.anglesOpen ? "true" : "false");
     el.expandAnglesBtn.classList.toggle("is-loading", state.anglesLoading);
@@ -426,7 +638,7 @@
     if (state.anglesLoading && state.angles.length === 0) {
       const status = document.createElement("span");
       status.className = "angles-status";
-      status.textContent = "Expanding lateral angles…";
+      status.textContent = "Expanding LLM spark angles…";
       el.anglesChips.appendChild(status);
       el.refreshAnglesBtn.hidden = true;
       return;
@@ -437,8 +649,8 @@
       status.className = "angles-status";
       status.textContent =
         state.seeds.length === 0
-          ? "Add a vibe word above to generate lateral angles."
-          : "No lateral angles returned for current seeds.";
+          ? "Add a vibe word above to generate LLM spark angles."
+          : "No LLM spark angles returned for current seeds.";
       el.anglesChips.appendChild(status);
       el.refreshAnglesBtn.hidden = state.seeds.length === 0;
       return;
@@ -620,6 +832,16 @@
       const originPill = document.createElement("span");
       originPill.className = "meta-pill";
       originPill.textContent = item.origin;
+      const originTips = {
+        domain: "Matched via adjacent Wiktionary domain",
+        gloss: "Matched via definition gloss",
+        link: "Matched via Wiktionary neighbor graph",
+        angle: "Matched via optional LLM spark angle",
+        direct: "Direct semantic match",
+      };
+      if (originTips[item.origin]) {
+        originPill.title = originTips[item.origin];
+      }
       meta.appendChild(originPill);
     }
 
@@ -1130,7 +1352,15 @@
       state.hasMore = Boolean(data.has_more);
       state.elapsedMs = typeof data.elapsed_ms === "number" ? data.elapsed_ms : null;
       state.items = Array.isArray(data.items) ? data.items : [];
+      state.focusSenses =
+        data && data.focus_senses && typeof data.focus_senses === "object"
+          ? data.focus_senses
+          : null;
+      state.suggestedDomains = Array.isArray(data.suggested_domains)
+        ? data.suggested_domains
+        : [];
 
+      renderSensesAndDomains();
       renderMatchMeta();
       renderStreamFull();
 
@@ -1303,7 +1533,7 @@
           refresh: Boolean(force),
         }),
       });
-      if (seq !== anglesSeq || seedsSignature(state.seeds) !== sig) return;
+      if (seq !== anglesSeq || !state.anglesOpen || seedsSignature(state.seeds) !== sig) return;
 
       const rawAngles = Array.isArray(data.angles) ? data.angles : [];
       const normalized = [];
@@ -1386,11 +1616,19 @@
     }
   }
 
-  function onSeedsChanged() {
+  function clearLlmAnglesState() {
+    anglesSeq++;
     state.activeAngles.clear();
     state.angles = [];
     state.anglesLoadedKey = "";
-    fetchAngles({ force: false });
+    state.anglesLoading = false;
+    state.anglesOpen = false;
+  }
+
+  function onSeedsChanged() {
+    // Clear any active LLM angle chips cleanly without auto-calling the LLM
+    clearLlmAnglesState();
+    renderAngles();
   }
 
   function addSeedFromInput(raw) {
@@ -1577,12 +1815,16 @@
   }
 
   function clearExploration() {
+    clearTimeout(steerDebounceTimer);
     state.seeds = [];
     state.trail = [];
-    state.activeAngles.clear();
-    state.angles = [];
-    state.anglesLoadedKey = "";
-    state.anglesOpen = false;
+    state.steerToward = "";
+    state.steerAway = "";
+    state.compass = null;
+    state.selectedDomains.clear();
+    state.suggestedDomains = [];
+    state.focusSenses = null;
+    clearLlmAnglesState();
     state.regexRaw = "";
     state.regexError = null;
     state.excludeIds = [];
@@ -1596,6 +1838,8 @@
     state.inspected = null;
 
     renderVibePills();
+    syncSteeringControls();
+    renderSensesAndDomains();
     renderAngles();
     syncFilterControls();
     renderBreadcrumbs();
@@ -1605,14 +1849,21 @@
   }
 
   function resetFiltersOnly() {
+    clearTimeout(steerDebounceTimer);
     state.regexRaw = "";
     state.regexError = null;
     state.obscurity = 0.55;
     state.lateral = 0.65;
     state.posFilters = new Set();
-    state.activeAngles.clear();
+    state.steerToward = "";
+    state.steerAway = "";
+    state.compass = null;
+    state.selectedDomains.clear();
+    clearLlmAnglesState();
     state.excludeIds = [];
     excludeIdsByWord.clear();
+    syncSteeringControls();
+    renderSensesAndDomains();
     syncFilterControls();
     renderAngles();
     runFreshSearch({ autoInspectFirst: true });
@@ -1713,21 +1964,108 @@
       }
     });
 
-    // Expand Angles toggle
+    // Explicit click-only LLM Angles toggle (ZERO automatic LLM calls)
     el.expandAnglesBtn.addEventListener("click", () => {
       const sig = seedsSignature(state.seeds);
-      if (state.anglesOpen && state.anglesLoadedKey === sig) {
+      if (state.anglesOpen) {
+        const hadAppliedAngles =
+          state.angles.length > 0 && state.anglesLoadedKey === sig;
         state.anglesOpen = false;
         renderAngles();
+        if (hadAppliedAngles) {
+          runFreshSearch();
+        }
       } else {
         state.anglesOpen = true;
-        fetchAngles({ force: false });
+        if (state.anglesLoadedKey === sig && state.angles.length > 0) {
+          renderAngles();
+          runFreshSearch();
+        } else {
+          fetchAngles({ force: false });
+        }
       }
     });
 
     el.refreshAnglesBtn.addEventListener("click", () => {
       state.activeAngles.clear();
       fetchAngles({ force: true });
+    });
+
+    el.dismissAnglesBtn.addEventListener("click", () => {
+      const hadAppliedAngles = state.angles.length > 0 || state.activeAngles.size > 0;
+      clearLlmAnglesState();
+      renderAngles();
+      if (hadAppliedAngles) {
+        runFreshSearch();
+      }
+    });
+
+    // Zero-LLM Steering Bar: "This way..." & "Not that way..." (debounced 250ms)
+    const scheduleSteerSearch = () => {
+      syncSteeringControls();
+      clearTimeout(steerDebounceTimer);
+      steerDebounceTimer = setTimeout(() => {
+        runFreshSearch();
+      }, 250);
+    };
+
+    el.steerTowardInput.addEventListener("input", () => {
+      state.steerToward = el.steerTowardInput.value;
+      scheduleSteerSearch();
+    });
+
+    el.steerTowardInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        clearTimeout(steerDebounceTimer);
+        state.steerToward = el.steerTowardInput.value;
+        syncSteeringControls();
+        runFreshSearch();
+      } else if (ev.key === "Escape") {
+        el.steerTowardInput.blur();
+      }
+    });
+
+    el.steerTowardClear.addEventListener("click", () => {
+      clearTimeout(steerDebounceTimer);
+      state.steerToward = "";
+      syncSteeringControls();
+      runFreshSearch();
+      el.steerTowardInput.focus();
+    });
+
+    el.steerAwayInput.addEventListener("input", () => {
+      state.steerAway = el.steerAwayInput.value;
+      scheduleSteerSearch();
+    });
+
+    el.steerAwayInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        clearTimeout(steerDebounceTimer);
+        state.steerAway = el.steerAwayInput.value;
+        syncSteeringControls();
+        runFreshSearch();
+      } else if (ev.key === "Escape") {
+        el.steerAwayInput.blur();
+      }
+    });
+
+    el.steerAwayClear.addEventListener("click", () => {
+      clearTimeout(steerDebounceTimer);
+      state.steerAway = "";
+      syncSteeringControls();
+      runFreshSearch();
+      el.steerAwayInput.focus();
+    });
+
+    // Zero-LLM Compass preset pills (toggleable)
+    el.compassGroup.addEventListener("click", (ev) => {
+      const pill = ev.target.closest(".compass-pill");
+      if (!pill) return;
+      const val = pill.dataset.compass;
+      if (!val) return;
+      state.compass = state.compass === val ? null : val;
+      syncSteeringControls();
+      runFreshSearch();
     });
 
     // Regex filter input (debounced)
@@ -1749,20 +2087,12 @@
       }
     });
 
-    // Sliders (debounced search)
+    // Sliders (debounced search — 0 LLM calls)
     const onSliderChange = () => {
       state.obscurity = parseFloat(el.obscuritySlider.value);
       state.lateral = parseFloat(el.lateralSlider.value);
       clearTimeout(sliderDebounceTimer);
       sliderDebounceTimer = setTimeout(() => {
-        if (
-          state.lateral > 0.05 &&
-          state.seeds.length > 0 &&
-          state.anglesLoadedKey !== seedsSignature(state.seeds) &&
-          !state.anglesLoading
-        ) {
-          fetchAngles({ force: false });
-        }
         runFreshSearch();
       }, 110);
     };
@@ -1797,9 +2127,16 @@
 
     el.brandReset.addEventListener("click", (ev) => {
       ev.preventDefault();
+      clearTimeout(steerDebounceTimer);
       state.seeds = defaultSeeds();
       state.trail = defaultTrail();
-      state.activeAngles.clear();
+      state.steerToward = "";
+      state.steerAway = "";
+      state.compass = "tactile";
+      state.selectedDomains.clear();
+      state.suggestedDomains = [];
+      state.focusSenses = null;
+      clearLlmAnglesState();
       state.regexRaw = "";
       state.regexError = null;
       state.obscurity = 0.55;
@@ -1813,9 +2150,11 @@
       state.inspected = null;
 
       renderVibePills();
+      syncSteeringControls();
+      renderSensesAndDomains();
+      renderAngles();
       syncFilterControls();
       renderBreadcrumbs();
-      onSeedsChanged();
       runFreshSearch({ autoInspectFirst: true });
     });
 
@@ -1903,6 +2242,9 @@
 
   function init() {
     renderVibePills();
+    syncSteeringControls();
+    renderSensesAndDomains();
+    renderAngles();
     syncFilterControls();
     renderBreadcrumbs();
     renderShortlist();
@@ -1910,10 +2252,6 @@
 
     loadStats();
     runFreshSearch({ autoInspectFirst: true });
-
-    // Pre-expand lateral angles on initial showcase load so chips appear beneath the Vibe Bar
-    state.anglesOpen = true;
-    fetchAngles({ force: false });
   }
 
   init();

@@ -101,7 +101,7 @@ a:focus-visible {
 
 .top-band {
   border-bottom: 1px solid var(--border-hairline);
-  padding: 22px 0 18px;
+  padding: 18px 0 14px;
 }
 
 .header-grid {
@@ -145,8 +145,8 @@ a:focus-visible {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  min-height: 52px;
-  padding: 7px 9px 7px 10px;
+  min-height: 48px;
+  padding: 6px 8px 6px 10px;
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
@@ -287,55 +287,322 @@ a:focus-visible {
   align-items: center;
   gap: 6px;
   margin-left: auto;
-  padding: 6px 12px;
+  padding: 5px 11px;
   background: var(--bg-surface);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
-  color: var(--ink-primary);
+  color: var(--ink-secondary);
   white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .expand-angles-btn:hover {
   background: var(--bg-pill-subtle);
   border-color: var(--border-strong);
+  color: var(--ink-primary);
 }
 
-.expand-angles-btn .chevron-icon {
-  color: var(--ink-secondary);
-  transition: transform 160ms ease;
+.expand-angles-btn .spark-icon {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+  transition: color 120ms ease;
 }
 
-.expand-angles-btn[aria-expanded="true"] .chevron-icon {
-  transform: rotate(180deg);
+.expand-angles-btn:hover .spark-icon {
+  color: var(--vermilion);
+}
+
+.expand-angles-btn[aria-expanded="true"] {
+  background: var(--vermilion-tint);
+  border-color: var(--vermilion);
+  color: var(--vermilion-hover);
+}
+
+.expand-angles-btn[aria-expanded="true"] .spark-icon {
+  color: var(--vermilion);
 }
 
 .expand-angles-btn.is-loading {
   opacity: 0.72;
 }
 
+/* ==========================================================================
+   Sleek Zero-LLM Steering Bar
+   ========================================================================== */
+
+.steering-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.steering-row-a {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.steer-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px 0 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  transition: border-color 130ms ease, background-color 130ms ease;
+}
+
+.steer-field:focus-within {
+  border-color: var(--border-strong);
+}
+
+.steer-arrow {
+  flex-shrink: 0;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--ink-muted);
+  user-select: none;
+  transition: color 120ms ease;
+}
+
+.steer-field.has-value .steer-arrow--toward {
+  color: var(--sage);
+}
+
+.steer-field.has-value .steer-arrow--away {
+  color: var(--vermilion);
+}
+
+.steer-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--ink-primary);
+}
+
+.steer-input::placeholder {
+  color: var(--ink-placeholder);
+}
+
+.steer-input:focus {
+  outline: none;
+}
+
+.steer-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.steer-clear-btn:hover {
+  background: var(--bg-chip);
+  color: var(--ink-primary);
+}
+
+.steering-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.compass-group {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 5px;
+}
+
+.compass-pill {
+  height: 30px;
+  padding: 0 10px;
+  background: var(--bg-chip);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #3D3A35;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.compass-pill:hover {
+  background: var(--bg-chip-hover);
+  color: var(--ink-primary);
+}
+
+.compass-pill.is-active {
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
+  color: #FFFFFF;
+}
+
+.compass-pill.is-active:hover {
+  background: #2C2A27;
+  border-color: #2C2A27;
+  color: #FFFFFF;
+}
+
+/* Row B: Zero-LLM Sense Selector & Adjacent Domains */
+.steering-row-b {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.steering-strip {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.strip-label {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.strip-label--llm {
+  color: var(--vermilion);
+}
+
+.strip-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sense-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 230px;
+  padding: 3px 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.sense-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.sense-chip.is-active {
+  background: var(--vermilion-tint);
+  border-color: var(--vermilion);
+  color: var(--vermilion-hover);
+  font-weight: 500;
+}
+
+.sense-chip-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.sense-chip.is-active .sense-chip-num {
+  color: var(--vermilion);
+}
+
+.sense-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.domain-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  background: var(--bg-chip);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 450;
+  color: #3D3A35;
+  line-height: 1.35;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.domain-chip:hover {
+  background: var(--bg-chip-hover);
+  color: var(--ink-primary);
+}
+
+.domain-chip.is-active {
+  background: var(--sage);
+  border-color: var(--sage);
+  color: #FFFFFF;
+  font-weight: 500;
+}
+
+.domain-chip.is-active:hover {
+  background: var(--sage-hover);
+  border-color: var(--sage-hover);
+  color: #FFFFFF;
+}
+
+/* Optional Explicit-Click LLM Sparks Sub-Row */
 .angles-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 6px 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-hairline);
 }
 
 .angles-chips {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .angle-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 11px;
+  padding: 3px 10px;
   background: var(--bg-chip);
   border: 1px solid transparent;
   border-radius: 6px;
@@ -371,6 +638,13 @@ a:focus-visible {
   color: var(--ink-muted);
 }
 
+.angles-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
 .angles-refresh-btn {
   padding: 3px 8px;
   background: transparent;
@@ -382,6 +656,27 @@ a:focus-visible {
 }
 
 .angles-refresh-btn:hover {
+  background: var(--bg-chip);
+  color: var(--ink-primary);
+}
+
+.angles-dismiss-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--ink-muted);
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.angles-dismiss-btn:hover {
   background: var(--bg-chip);
   color: var(--ink-primary);
 }
@@ -1322,6 +1617,14 @@ a:focus-visible {
 }
 
 @media (max-width: 1120px) {
+  .steering-row-a {
+    flex-wrap: wrap;
+  }
+
+  .steering-divider {
+    display: none;
+  }
+
   .filter-strip {
     flex-wrap: wrap;
     gap: 12px 18px;
@@ -1365,6 +1668,20 @@ a:focus-visible {
 
   .regex-box {
     flex: 1 1 100%;
+  }
+
+  .steer-field {
+    flex: 1 1 100%;
+  }
+
+  .compass-group {
+    flex-wrap: wrap;
+  }
+
+  .steering-strip {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
   }
 
   .slider-group {

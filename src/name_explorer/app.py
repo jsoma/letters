@@ -23,11 +23,20 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 class SeedPayload(BaseModel):
     text: str
     mode: Literal["pin", "focus", "repel"] = "pin"
+    sense_idx: int | None = Field(default=None, ge=0)
+
+
+SeedInput = SeedPayload
 
 
 class SearchRequest(BaseModel):
     seeds: list[SeedPayload | str] = Field(default_factory=list)
     angles: list[str | dict[str, Any]] = Field(default_factory=list)
+    domains: list[str] = Field(default_factory=list)
+    steer_toward: str = Field(default="", max_length=200)
+    steer_away: str = Field(default="", max_length=200)
+    compass: str | None = Field(default=None, max_length=32)
+    compass_strength: float = Field(default=0.55, ge=0.0, le=0.70)
     regex: str = Field(default="", max_length=200)
     obscurity: float = Field(default=0.5, ge=0.0, le=1.0)
     lateral: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -56,11 +65,14 @@ def _default_data_dir() -> Path:
     return _REPO_ROOT / "data"
 
 
-def _serialize_seeds(seeds: list[SeedPayload | str]) -> list[dict[str, str] | str]:
-    out: list[dict[str, str] | str] = []
+def _serialize_seeds(seeds: list[SeedPayload | str]) -> list[dict[str, Any] | str]:
+    out: list[dict[str, Any] | str] = []
     for s in seeds:
         if isinstance(s, SeedPayload):
-            out.append({"text": s.text, "mode": s.mode})
+            entry: dict[str, Any] = {"text": s.text, "mode": s.mode}
+            if s.sense_idx is not None:
+                entry["sense_idx"] = s.sense_idx
+            out.append(entry)
         else:
             out.append(s)
     return out
@@ -167,6 +179,11 @@ def create_app(
         return get_engine().search(
             seeds=_serialize_seeds(req.seeds),
             angles=req.angles,
+            domains=req.domains,
+            steer_toward=req.steer_toward,
+            steer_away=req.steer_away,
+            compass=req.compass,
+            compass_strength=req.compass_strength,
             regex=req.regex,
             obscurity=req.obscurity,
             lateral=req.lateral,

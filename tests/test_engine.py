@@ -157,7 +157,7 @@ def test_focus_weight_vs_pin_and_repel_penalty(engine: LexiconEngine) -> None:
         fl_scores["quoin"]["score"] - fl_scores["accountbook"]["score"]
     )
 
-    # Repel seed "corporate" strongly penalizes "enterprise" and "balance sheet".
+    # Repel seed "corporate" gently penalizes "enterprise" and "balance sheet" via 0.28 Rocchio repel.
     no_repel = engine.search(seeds=[{"text": "ledger", "mode": "pin"}], limit=25)
     with_repel = engine.search(
         seeds=[
@@ -166,8 +166,8 @@ def test_focus_weight_vs_pin_and_repel_penalty(engine: LexiconEngine) -> None:
         ],
         limit=25,
     )
-    assert _item_map(with_repel)["enterprise"]["score"] < _item_map(no_repel)["enterprise"]["score"] - 0.30
-    assert _item_map(with_repel)["balance sheet"]["score"] < _item_map(no_repel)["balance sheet"]["score"] - 0.30
+    assert _item_map(with_repel)["enterprise"]["score"] < _item_map(no_repel)["enterprise"]["score"] - 0.20
+    assert _item_map(with_repel)["balance sheet"]["score"] < _item_map(no_repel)["balance sheet"]["score"] - 0.20
     # Craft paper "vellum" is barely affected compared to corporate "enterprise",
     # and ranks comfortably ahead of "enterprise" once "corporate" is repelled.
     vellum_drop = _item_map(no_repel)["vellum"]["score"] - _item_map(with_repel)["vellum"]["score"]
@@ -679,3 +679,294 @@ def test_onnx_embedder_real_model_and_lru_cache() -> None:
     np.testing.assert_allclose(cached[0], vecs[0], atol=1e-6)
     empty = emb.embed([])
     assert empty.shape == (0, 384)
+
+
+def test_clean_seed_sense_resolution_and_focus_senses(
+    engine: LexiconEngine, fake_embedder, synthetic_data_dir: Path
+) -> None:
+    # Default positive seed returns focus_senses for first positive seed and embeds clean gloss[0].
+    res0 = engine.search(seeds=[{"text": "ledger", "mode": "pin"}], lateral=0.0, limit=25)
+    fs0 = res0["focus_senses"]
+    assert fs0 is not None
+    assert fs0["word"] == "ledger"
+    assert fs0["selected"] == 0
+    assert len(fs0["senses"]) == 2
+    assert any(
+        "A bound book for keeping financial accounts and records." in call
+        for call in fake_embedder.calls
+    )
+
+    # Switching sense_idx=1 embeds sense 1 ("stone slab over a tomb") and shifts tactile/stone score up
+    # relative to accounting-only "accountbook".
+    res1 = engine.search(
+        seeds=[{"text": "ledger", "mode": "pin", "sense_idx": 1}],
+        lateral=0.0,
+        limit=25,
+    )
+    assert res1["focus_senses"]["selected"] == 1
+    assert any("A flat horizontal stone slab over a tomb." in call for call in fake_embedder.calls)
+    m0 = _item_map(res0)
+    m1 = _item_map(res1)
+    assert (m1["tactile"]["score"] - m1["accountbook"]["score"]) > (
+        m0["tactile"]["score"] - m0["accountbook"]["score"]
+    ) + 0.40
+
+    # When a seed is marked mode="focus", focus_senses reflects the focused seed rather than first pin.
+    res_focus = engine.search(
+        seeds=[
+            {"text": "ledger", "mode": "pin"},
+            {"text": "quoin", "mode": "focus", "sense_idx": 1},
+        ],
+        limit=10,
+    )
+    assert res_focus["focus_senses"]["word"] == "quoin"
+    assert res_focus["focus_senses"]["selected"] == 1
+    assert len(res_focus["focus_senses"]["senses"]) == 2
+
+    # OOV seed returns focus_senses=None.
+    res_oov = engine.search(seeds=[{"text": "maritime rigging", "mode": "pin"}], limit=5)
+    assert res_oov["focus_senses"] is None
+
+    # Without an embedder, in-vocab seeds fall back cleanly to gloss_vecs[idx].
+    eng_no_emb = LexiconEngine(synthetic_data_dir, embedder=None)
+    res_fb = eng_no_emb.search(seeds=[{"text": "ledger", "mode": "pin"}], limit=10)
+    assert len(res_fb["items"]) == 10
+    assert res_fb["focus_senses"]["word"] == "ledger"
+
+
+def test_typed_direction_steering_toward_and_away(engine: LexiconEngine) -> None:
+    base = engine.search(
+        seeds=[{"text": "ledger", "mode": "pin"}],
+        lateral=0.3,
+        limit=25,
+    )
+    steered_botanical = engine.search(
+        seeds=[{"text": "ledger", "mode": "pin"}],
+        steer_toward="botanical ink pigment",
+        steer_away="corporate enterprise",
+        lateral=0.3,
+        limit=25,
+    )
+    b_map = _item_map(base)
+    s_map = _item_map(steered_botanical)
+    assert s_map["iron gall"]["score"] > b_map["iron gall"]["score"] + 0.25
+    assert s_map["oakgall"]["score"] > b_map["oakgall"]["score"] + 0.25
+    assert s_map["enterprise"]["score"] < b_map["enterprise"]["score"] - 0.15
+
+    # Also works in "any" blend mode (applies steering to each positive seed vector).
+    any_base = engine.search(
+        seeds=[{"text": "ledger", "mode": "pin"}, {"text": "printing", "mode": "pin"}],
+        blend="any",
+        lateral=0.2,
+        limit=25,
+    )
+    any_steered = engine.search(
+        seeds=[{"text": "ledger", "mode": "pin"}, {"text": "printing", "mode": "pin"}],
+        blend="any",
+        steer_toward="nautical maritime rigging",
+        lateral=0.2,
+        limit=25,
+    )
+    assert _item_map(any_steered)["bollard"]["score"] > _item_map(any_base)["bollard"]["score"] + 0.25
+
+
+def test_compass_presets_in_lexicon_and_leak_free(tmp_path: Path, fake_embedder) -> None:
+    import sqlite3
+
+    from name_explorer.engine import _COMPASS_SPECS
+
+    # Verify anchor lists are strictly leak-free (never include target benchmark words).
+    forbidden = {"parchment", "vellum", "colophon", "deckle", "folio", "quoin", "buckram"}
+    for cid, _label, pos_w, neg_w in _COMPASS_SPECS:
+        assert forbidden.isdisjoint(set(pos_w)), f"Leaked word in {cid} pos"
+        assert forbidden.isdisjoint(set(neg_w)), f"Leaked word in {cid} neg"
+
+    # Build a synthetic lexicon that includes anchor words for all 4 compass presets.
+    data_dir = tmp_path / "compass_lex"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    entries = [
+        # (id, word, gloss, domain, cats, vec)
+        (0, "ledger", "A record book for accounts.", "Accounting", ["Accounting"], [0.4, 0.9, 0.0, 0.1, 0.0, 0.0, 0.0, 0.0]),
+        (1, "material", "Physical craft substance.", "Crafts", ["Crafts"], [0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9]),
+        (2, "leather", "Tanned hide for bindings.", "Crafts", ["Crafts"], [0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9]),
+        (3, "corporate", "Corporate finance business.", "Business", ["Business"], [0.0, 0.2, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]),
+        (4, "software", "Digital computer program.", "Computing", ["Computing"], [0.0, 0.1, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]),
+        (5, "antique", "Old heirloom craft object.", "History", ["History"], [0.7, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.5]),
+        (6, "digital", "Electronic modern tech.", "Computing", ["Computing"], [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]),
+        (7, "river", "Flowing mossy stream.", "Nature", ["Nature"], [0.0, 0.0, 0.0, 0.0, 1.0, 0.3, 0.0, 0.0]),
+        (8, "clinical", "Technical legal report.", "Law", ["Law"], [0.0, 0.1, 0.0, 0.9, 0.0, 0.0, 0.0, 0.0]),
+        (9, "tool", "Physical hand instrument.", "Tools", ["Tools"], [0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9]),
+        (10, "concept", "Abstract theory process.", "Philosophy", ["Philosophy"], [0.0, 0.3, 0.0, 0.9, 0.0, 0.0, 0.0, 0.0]),
+        (11, "vellum", "Fine handmade skin paper.", "Bookbinding", ["Bookbinding"], [0.9, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.8]),
+        (12, "enterprise", "Corporate software venture.", "Business", ["Business"], [0.0, 0.4, 0.0, 0.95, 0.0, 0.0, 0.0, 0.0]),
+    ]
+    conn = sqlite3.connect(str(data_dir / "lexicon.db"))
+    conn.execute(
+        """
+        CREATE TABLE entries (
+            id INTEGER PRIMARY KEY, word TEXT, word_lower TEXT, pos TEXT, ngrams INTEGER,
+            zipf REAL, syllables INTEGER, length INTEGER, gloss TEXT, glosses_json TEXT,
+            domain TEXT, categories_json TEXT, neighbors_json TEXT
+        )
+        """
+    )
+    vecs = []
+    for eid, word, gloss, dom, cats, vec in entries:
+        conn.execute(
+            "INSERT INTO entries VALUES (?, ?, ?, 'noun', 1, 3.0, 2, ?, ?, ?, ?, ?, '[]')",
+            (eid, word, word.lower(), len(word), gloss, json.dumps([gloss]), dom, json.dumps(cats)),
+        )
+        arr = np.asarray(vec, dtype=np.float32)
+        vecs.append(arr / np.linalg.norm(arr))
+    conn.commit()
+    conn.close()
+    mat = np.vstack(vecs).astype(np.float32)
+    np.save(data_dir / "gloss_vecs.npy", mat)
+    np.save(data_dir / "word_vecs.npy", mat)
+
+    eng = LexiconEngine(data_dir, embedder=None)
+    axis_ids = [a["id"] for a in eng.stats()["compass_axes"]]
+    assert axis_ids == ["tactile", "oldworld", "poetic", "concrete"]
+
+    base = eng.search(seeds=[{"text": "ledger", "mode": "pin"}], lateral=0.0, limit=20)
+    tactile = eng.search(
+        seeds=[{"text": "ledger", "mode": "pin"}],
+        compass="tactile",
+        compass_strength=0.65,
+        lateral=0.0,
+        limit=20,
+    )
+    b_map = _item_map(base)
+    t_map = _item_map(tactile)
+    assert (t_map["vellum"]["score"] - t_map["enterprise"]["score"]) > (
+        b_map["vellum"]["score"] - b_map["enterprise"]["score"]
+    ) + 0.40
+
+
+def test_domain_navigator_suggested_domains_explicit_boost_and_hyphen_merge(
+    engine: LexiconEngine, tmp_path: Path, fake_embedder
+) -> None:
+    import sqlite3
+
+    from conftest import build_synthetic_lexicon
+
+    res = engine.search(seeds=[{"text": "ledger", "mode": "pin"}], lateral=0.5, limit=25)
+    suggested = res["suggested_domains"]
+    assert 1 <= len(suggested) <= 10
+    sug_names_low = {d["name"].lower() for d in suggested}
+    # Seed's own narrow domain tags ("accounting", "bookbinding") are excluded from suggested_domains.
+    assert "accounting" not in sug_names_low
+    assert "bookbinding" not in sug_names_low
+    assert all({"name", "count", "score"} <= set(d.keys()) for d in suggested)
+    # Scores are sorted descending.
+    sug_scores = [d["score"] for d in suggested]
+    assert sug_scores == sorted(sug_scores, reverse=True)
+
+    # Clicking explicit domain chip ("Nautical") gives +0.16 boost and tags origin="domain".
+    base = engine.search(seeds=[{"text": "ledger", "mode": "pin"}], lateral=0.2, limit=25)
+    with_dom = engine.search(
+        seeds=[{"text": "ledger", "mode": "pin"}],
+        domains=["Nautical"],
+        lateral=0.2,
+        limit=25,
+    )
+    b_map = _item_map(base)
+    d_map = _item_map(with_dom)
+    assert d_map["bollard"]["score"] > b_map["bollard"]["score"] + 0.14
+    assert d_map["belay"]["score"] > b_map["belay"]["score"] + 0.14
+    assert d_map["bollard"]["origin"] == "domain"
+    assert d_map["belay"]["origin"] == "domain"
+
+    # Hyphen/space duplicates (e.g. "craft-materials" and "Craft materials") merge into one domain centroid.
+    data_dir = build_synthetic_lexicon(tmp_path / "hyphen_dom")
+    conn = sqlite3.connect(str(data_dir / "lexicon.db"))
+    conn.execute(
+        "UPDATE entries SET categories_json = ? WHERE word_lower = 'vellum'",
+        (json.dumps(["Bookbinding", "Paper", "craft-materials"]),),
+    )
+    conn.commit()
+    conn.close()
+    eng_hyph = LexiconEngine(data_dir, embedder=fake_embedder)
+    assert eng_hyph._domain_keys.count("craft materials") == 1
+    assert "craft-materials" not in eng_hyph._domain_keys
+
+
+def test_bidirectional_ppr_reverse_and_two_hop(tmp_path: Path, fake_embedder) -> None:
+    import sqlite3
+
+    from conftest import build_synthetic_lexicon
+
+    data_dir = build_synthetic_lexicon(tmp_path / "ppr_lex")
+    conn = sqlite3.connect(str(data_dir / "lexicon.db"))
+    # Create a strictly one-way chain: oakgall (18) -> iron gall (17) -> vellum (2) -> ledger (0)
+    # Clear other links on these nodes so we can isolate bidirectional & 2-hop PPR cleanly.
+    conn.execute("UPDATE entries SET neighbors_json = '[]'")
+    conn.execute("UPDATE entries SET neighbors_json = ? WHERE id = 18", (json.dumps([17]),))
+    conn.execute("UPDATE entries SET neighbors_json = ? WHERE id = 17", (json.dumps([2]),))
+    conn.execute("UPDATE entries SET neighbors_json = ? WHERE id = 2", (json.dumps([0]),))
+    conn.commit()
+    conn.close()
+
+    eng = LexiconEngine(data_dir, embedder=fake_embedder)
+    ppr, sym_nb = eng._run_ppr([eng.id_to_idx[0]], [1.0], top_k=600)
+
+    # Reverse 1-hop edge: vellum (2) -> ledger (0) means searching ledger reaches vellum!
+    idx_vellum = eng.id_to_idx[2]
+    idx_irongall = eng.id_to_idx[17]
+    idx_oakgall = eng.id_to_idx[18]
+    assert bool(sym_nb[idx_vellum]) is True
+    assert ppr[idx_vellum] > 0.8
+    # 2-hop bidirectional walk: ledger (0) <- vellum (2) <- iron gall (17) reaches iron gall!
+    assert bool(sym_nb[idx_irongall]) is False
+    assert ppr[idx_irongall] > 0.05
+    # 3-hop node oakgall (18) is beyond 2-step walk so gets 0.
+    assert ppr[idx_oakgall] == 0.0
+
+    # At lateral=1.0, reverse-linked vellum gets origin="link" and positive PPR boost.
+    res_lat = eng.search(seeds=[{"text": "ledger", "mode": "pin"}], lateral=1.0, limit=25)
+    assert _item_map(res_lat)["vellum"]["origin"] == "link"
+
+
+def test_rocchio_repel_averages_centroid_and_preserves_seed_cone(engine: LexiconEngine) -> None:
+    base = engine.search(seeds=[{"text": "ledger", "mode": "pin"}], lateral=0.3, limit=25)
+    repel_one = engine.search(
+        seeds=[
+            {"text": "ledger", "mode": "pin"},
+            {"text": "corporate", "mode": "repel"},
+        ],
+        lateral=0.3,
+        limit=25,
+    )
+    repel_two = engine.search(
+        seeds=[
+            {"text": "ledger", "mode": "pin"},
+            {"text": "corporate", "mode": "repel"},
+            {"text": "enterprise", "mode": "repel"},
+        ],
+        lateral=0.3,
+        limit=25,
+    )
+    b_map = _item_map(base)
+    r1_map = _item_map(repel_one)
+    r2_map = _item_map(repel_two)
+
+    # Repelling two aligned dislikes ("corporate" + "enterprise") averages into ONE unit centroid:
+    # the penalty on "balance sheet" stays bounded by <= 0.28 (never doubles to ~0.56).
+    drop_one = b_map["balance sheet"]["score"] - r1_map["balance sheet"]["score"]
+    drop_two = b_map["balance sheet"]["score"] - r2_map["balance sheet"]["score"]
+    assert 0.15 < drop_one <= 0.285
+    assert 0.15 < drop_two <= 0.285
+    assert abs(drop_two - drop_one) < 0.06
+
+    # Repelling a near-synonym ("accountbook") steers gently without destroying craft neighbors ("vellum").
+    repel_syn = engine.search(
+        seeds=[
+            {"text": "ledger", "mode": "pin"},
+            {"text": "accountbook", "mode": "repel"},
+        ],
+        lateral=0.3,
+        limit=25,
+    )
+    rs_map = _item_map(repel_syn)
+    assert rs_map["vellum"]["score"] > 0.20
+    assert rs_map["vellum"]["score"] > rs_map["journal"]["score"]

@@ -58,6 +58,9 @@ def test_stats_endpoint(api_client: TestClient) -> None:
     assert data["total_entries"] == 25
     assert data["has_word_vecs"] is True
     assert data["domains_count"] >= 5
+    assert isinstance(data["compass_axes"], list)
+    assert all("id" in a and "label" in a for a in data["compass_axes"])
+    assert any(a["id"] == "tactile" for a in data["compass_axes"])
 
 
 def test_search_endpoint_filters_regex_and_pagination(api_client: TestClient) -> None:
@@ -222,3 +225,35 @@ def test_request_bounds_and_safe_503(
     resp = unbuilt_client.get("/api/stats")
     assert resp.status_code == 503
     assert "missing_secret_path_12345" not in resp.json()["detail"]
+
+
+def test_search_zero_llm_levers_api(api_client: TestClient) -> None:
+    # Sense selection + focus_senses + suggested_domains + steer_toward/away + compass + domains
+    resp = api_client.post(
+        "/api/search",
+        json={
+            "seeds": [{"text": "ledger", "mode": "pin", "sense_idx": 1}],
+            "steer_toward": "botanical ink pigment",
+            "steer_away": "corporate enterprise",
+            "compass": "tactile",
+            "compass_strength": 0.55,
+            "domains": ["Nautical"],
+            "lateral": 0.6,
+            "limit": 15,
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["focus_senses"] is not None
+    assert body["focus_senses"]["word"] == "ledger"
+    assert body["focus_senses"]["selected"] == 1
+    assert len(body["focus_senses"]["senses"]) == 2
+    assert isinstance(body["suggested_domains"], list)
+    assert len(body["suggested_domains"]) >= 1
+    assert any(it["origin"] == "domain" for it in body["items"])
+
+    # Bounds checks on new fields
+    bad_steer = api_client.post("/api/search", json={"steer_toward": "x" * 201})
+    assert bad_steer.status_code == 422
+    bad_compass_str = api_client.post("/api/search", json={"compass_strength": 0.95})
+    assert bad_compass_str.status_code == 422
