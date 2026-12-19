@@ -2953,7 +2953,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
         // Ignore
       }
       if (el.fontModalInput) el.fontModalInput.value = "";
-      setFontModalStatus("Default: Fraunces + Newsreader + IBM Plex Sans");
+      setFontModalStatus("Default: Fraunces + Bodoni Moda + IBM Plex Sans");
     }
 
     function openFontModal() {

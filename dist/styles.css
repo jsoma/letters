@@ -31,7 +31,7 @@
   --sage-tint: #ECF5F1;
 
   --font-display: "Fraunces", Georgia, serif;
-  --font-serif: "Newsreader", Georgia, serif;
+  --font-serif: "Bodoni Moda", Georgia, serif;
   --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "Inconsolata", ui-monospace, monospace;
 
@@ -1349,7 +1349,8 @@ a:focus-visible {
   background: transparent;
   font-family: var(--font-serif);
   font-size: 20px;
-  font-weight: 500;
+  font-weight: 600;
+  font-optical-sizing: auto;
   line-height: 1.18;
   letter-spacing: -0.015em;
   color: var(--ink-primary);
