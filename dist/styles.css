@@ -1253,8 +1253,31 @@ a:focus-visible {
 .trail-actions {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   flex-shrink: 0;
+}
+
+.compounds-toggle {
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+  line-height: 1.4;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.compounds-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.compounds-toggle.is-active {
+  background: var(--bg-sand-chip);
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
 }
 
 .stream-timing {

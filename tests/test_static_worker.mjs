@@ -696,8 +696,18 @@ test("search engine supports senses, steer_toward/away, compass, domains, PPR, r
   const jAfter = withRepel.items.find((i) => i.word === "journal").score;
   assert.ok(jAfter < jBefore, "Repel should reduce score of positively-correlated entries");
 
-  // 4g. Shared-prefix clone penalty demotes "ledgerbook" relative to "journal"
-  const cloneScore = baseNoRepel.items.find((i) => i.word === "ledgerbook").score;
+  // 4g. Seed-compound hiding drops "ledgerbook" by default; disabling it reveals it with prefix penalty
+  assert.ok(
+    !baseNoRepel.items.some((i) => i.word === "ledgerbook"),
+    "Seed compound ledgerbook should be hidden when hide_seed_compounds defaults to true"
+  );
+  const withCompounds = await engine.search({
+    seeds: [{ text: "ledger", mode: "focus" }],
+    pos: ["noun"],
+    lateral: 0.3,
+    hide_seed_compounds: false,
+  });
+  const cloneScore = withCompounds.items.find((i) => i.word === "ledgerbook").score;
   assert.ok(cloneScore < jBefore - 0.1, "Shared-prefix clone ledgerbook should be penalized");
 
   // 4h. LLM {label, query} angles score with angle centroid + 2nd-best anchor and tag origin="angle"

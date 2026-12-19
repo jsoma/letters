@@ -1248,6 +1248,44 @@ export class StaticLexiconEngine {
       }
     }
 
+    // 4b. Optionally hide compound words/phrases containing any positive seed word
+    const hideSeedCompounds = req.hide_seed_compounds !== false;
+    if (hideSeedCompounds && posSeeds.length > 0) {
+      const longSeeds = [];
+      const shortSeedRes = [];
+      for (const s of posSeeds) {
+        const sLow = s.text.toLowerCase().trim();
+        if (sLow.length >= 4) {
+          longSeeds.push(sLow);
+        } else if (sLow.length >= 2) {
+          const esc = sLow.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          shortSeedRes.push(new RegExp(`\\b${esc}\\b`));
+        }
+      }
+      if (longSeeds.length > 0 || shortSeedRes.length > 0) {
+        for (let i = 0; i < n; i++) {
+          if (!mask[i]) continue;
+          const wLow = this.wordsLower[i];
+          let drop = false;
+          for (let k = 0; k < longSeeds.length; k++) {
+            if (wLow.includes(longSeeds[k])) {
+              drop = true;
+              break;
+            }
+          }
+          if (!drop && shortSeedRes.length > 0) {
+            for (let k = 0; k < shortSeedRes.length; k++) {
+              if (shortSeedRes[k].test(wLow)) {
+                drop = true;
+                break;
+              }
+            }
+          }
+          if (drop) mask[i] = 0;
+        }
+      }
+    }
+
     // 5. Exact regex pre-filter with 300ms time guard
     const regexText = stripJsRegex(req.regex);
     let candIdx;

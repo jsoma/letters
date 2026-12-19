@@ -307,6 +307,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     lateral: 0.55,
     posFilters: new Set(["noun"]),
     blend: "centroid",
+    hideSeedCompounds: true,
     excludeIds: [],
 
     items: [],
@@ -406,6 +407,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
 
     breadcrumbs: document.getElementById("breadcrumbs"),
     streamTiming: document.getElementById("streamTiming"),
+    compoundsToggle: document.getElementById("compoundsToggle"),
     clearAllBtn: document.getElementById("clearAllBtn"),
     specimenList: document.getElementById("specimenList"),
     emptyState: document.getElementById("emptyState"),
@@ -808,6 +810,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       pos,
       ngrams: [],
       blend: state.blend,
+      hide_seed_compounds: Boolean(state.hideSeedCompounds),
       exclude_ids: state.excludeIds.slice(),
       offset,
       limit,
@@ -1144,6 +1147,12 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
 
     el.blendToggle.dataset.blend = state.blend;
     el.blendValue.textContent = state.blend === "any" ? "Any" : "Mix";
+
+    if (el.compoundsToggle) {
+      const on = Boolean(state.hideSeedCompounds);
+      el.compoundsToggle.classList.toggle("is-active", on);
+      el.compoundsToggle.setAttribute("aria-pressed", on ? "true" : "false");
+    }
   }
 
   function renderMatchMeta() {
@@ -2673,6 +2682,14 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       syncFilterControls();
       runFreshSearch();
     });
+
+    if (el.compoundsToggle) {
+      el.compoundsToggle.addEventListener("click", () => {
+        state.hideSeedCompounds = !state.hideSeedCompounds;
+        syncFilterControls();
+        runFreshSearch();
+      });
+    }
 
     // Clear & Reset actions
     el.clearAllBtn.addEventListener("click", clearExploration);
