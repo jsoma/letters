@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lexicon — Semantic Name Explorer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Top Header & Vibe Bar -->
+  <header class="top-band">
+    <div class="container header-grid">
+      <div class="brand">
+        <a href="#top" id="brandReset" class="brand-wordmark" title="Lexicon — Semantic Name Explorer">Lexicon</a>
+        <p class="brand-subtitle">semantic name explorer</p>
+      </div>
+
+      <div class="vibe-column">
+        <div class="vibe-bar-row">
+          <div class="vibe-bar" id="vibeBar" role="group" aria-label="Semantic vibe seeds">
+            <div class="vibe-pills" id="vibePills"></div>
+            <input
+              type="text"
+              id="vibeInput"
+              class="vibe-input"
+              placeholder="Add a vibe word..."
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Add a vibe word (prefix with - to repel)"
+            >
+            <button
+              type="button"
+              id="expandAnglesBtn"
+              class="expand-angles-btn"
+              aria-expanded="false"
+              aria-controls="anglesRow"
+              title="Optional 1-call LLM expansion via OpenRouter (0 LLM calls otherwise)"
+            >
+              <svg class="spark-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 1.6L9.45 6.55L14.4 8L9.45 9.45L8 14.4L6.55 9.45L1.6 8L6.55 6.55L8 1.6Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+              </svg>
+              <span>LLM angles</span>
+            </button>
+          </div>
+
+          <div class="settings-anchor" id="settingsAnchor">
+            <button
+              type="button"
+              id="settingsBtn"
+              class="settings-btn"
+              aria-haspopup="dialog"
+              aria-expanded="false"
+              aria-controls="settingsPopover"
+              aria-label="OpenRouter settings"
+              title="OpenRouter API settings (for optional LLM angles)"
+            >
+              <svg class="gear-icon" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M10 12.75A2.75 2.75 0 1 0 10 7.25a2.75 2.75 0 0 0 0 5.5Z" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M16.17 12.3a1.35 1.35 0 0 0 .27 1.49l.05.05a1.64 1.64 0 1 1-2.32 2.32l-.05-.05a1.35 1.35 0 0 0-1.49-.27 1.35 1.35 0 0 0-.82 1.24v.14a1.64 1.64 0 1 1-3.28 0v-.07a1.35 1.35 0 0 0-.88-1.24 1.35 1.35 0 0 0-1.49.27l-.05.05a1.64 1.64 0 1 1-2.32-2.32l.05-.05a1.35 1.35 0 0 0 .27-1.49 1.35 1.35 0 0 0-1.24-.82h-.14a1.64 1.64 0 1 1 0-3.28h.07a1.35 1.35 0 0 0 1.24-.88 1.35 1.35 0 0 0-.27-1.49l-.05-.05a1.64 1.64 0 1 1 2.32-2.32l.05.05a1.35 1.35 0 0 0 1.49.27h.06a1.35 1.35 0 0 0 .82-1.24v-.14a1.64 1.64 0 1 1 3.28 0v.07a1.35 1.35 0 0 0 .82 1.24 1.35 1.35 0 0 0 1.49-.27l.05-.05a1.64 1.64 0 1 1 2.32 2.32l-.05.05a1.35 1.35 0 0 0-.27 1.49v.06a1.35 1.35 0 0 0 1.24.82h.14a1.64 1.64 0 1 1 0 3.28h-.07a1.35 1.35 0 0 0-1.24.82Z" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span class="settings-dot" id="settingsKeyDot" hidden aria-hidden="true"></span>
+            </button>
+
+            <div
+              class="settings-popover"
+              id="settingsPopover"
+              role="dialog"
+              aria-label="OpenRouter settings"
+              hidden
+            >
+              <div class="settings-popover-head">
+                <span class="card-eyebrow">OPENROUTER SETTINGS</span>
+                <button
+                  type="button"
+                  id="settingsCloseBtn"
+                  class="settings-close-btn"
+                  aria-label="Close settings"
+                  title="Close"
+                >×</button>
+              </div>
+
+              <p class="settings-hint" id="settingsHint" hidden></p>
+
+              <div class="settings-field">
+                <label class="settings-label" for="openrouterKeyInput">OpenRouter API Key</label>
+                <div class="settings-input-row">
+                  <input
+                    type="password"
+                    id="openrouterKeyInput"
+                    class="settings-input"
+                    placeholder="sk-or-v1-..."
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                  <button
+                    type="button"
+                    id="openrouterKeyToggle"
+                    class="settings-toggle-btn"
+                    aria-label="Show API key"
+                  >Show</button>
+                </div>
+              </div>
+
+              <div class="settings-field">
+                <label class="settings-label" for="openrouterModelInput">Model</label>
+                <input
+                  type="text"
+                  id="openrouterModelInput"
+                  class="settings-input"
+                  list="openrouterModelPresets"
+                  placeholder="google/gemini-2.5-flash-lite"
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <datalist id="openrouterModelPresets">
+                  <option value="google/gemini-2.5-flash-lite"></option>
+                  <option value="google/gemini-2.5-flash"></option>
+                  <option value="anthropic/claude-3.5-haiku"></option>
+                  <option value="openai/gpt-4o-mini"></option>
+                </datalist>
+              </div>
+
+              <div class="settings-actions">
+                <button type="button" id="settingsSaveBtn" class="settings-save-btn">Save</button>
+                <button type="button" id="settingsClearBtn" class="settings-clear-btn">Clear</button>
+                <span class="settings-status" id="settingsStatus" aria-live="polite"></span>
+              </div>
+
+              <p class="settings-note">
+                Stored only in your browser. Used solely when you click LLM angles.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Zero-LLM Steering Bar -->
+        <div class="steering-bar" id="steeringBar" aria-label="Lateral steering controls">
+          <div class="steering-row-a">
+            <div class="steer-field" id="steerTowardField" title="This way — steer results toward these concepts (0 LLM calls)">
+              <span class="steer-arrow steer-arrow--toward" aria-hidden="true">↗</span>
+              <input
+                type="text"
+                id="steerTowardInput"
+                class="steer-input"
+                placeholder="more like: paper, craft, nautical..."
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="This way: steer toward concepts"
+              >
+              <button
+                type="button"
+                id="steerTowardClear"
+                class="steer-clear-btn"
+                aria-label="Clear steer toward"
+                title="Clear"
+                hidden
+              >×</button>
+            </div>
+
+            <div class="steer-field" id="steerAwayField" title="Not that way — steer results away from these concepts (0 LLM calls)">
+              <span class="steer-arrow steer-arrow--away" aria-hidden="true">↙</span>
+              <input
+                type="text"
+                id="steerAwayInput"
+                class="steer-input"
+                placeholder="less like: corporate, crypto..."
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="Not that way: steer away from concepts"
+              >
+              <button
+                type="button"
+                id="steerAwayClear"
+                class="steer-clear-btn"
+                aria-label="Clear steer away"
+                title="Clear"
+                hidden
+              >×</button>
+            </div>
+
+            <span class="steering-divider" aria-hidden="true"></span>
+
+            <div class="compass-group" id="compassGroup" role="group" aria-label="Compass direction presets">
+              <button type="button" class="compass-pill" data-compass="tactile" aria-pressed="false" title="Compass: physical craft, materials, and tangible tools (0 LLM calls)">Tactile</button>
+              <button type="button" class="compass-pill" data-compass="oldworld" aria-pressed="false" title="Compass: historical, archival, and artisanal vocabulary (0 LLM calls)">Old-world</button>
+              <button type="button" class="compass-pill" data-compass="poetic" aria-pressed="false" title="Compass: lyrical, atmospheric, and evocative imagery (0 LLM calls)">Poetic</button>
+              <button type="button" class="compass-pill" data-compass="concrete" aria-pressed="false" title="Compass: sharp, literal, everyday physical nouns (0 LLM calls)">Concrete</button>
+            </div>
+          </div>
+
+          <div class="steering-row-b" id="steeringRowB" hidden>
+            <div class="steering-strip sense-strip" id="senseStrip" hidden role="group" aria-label="Word senses">
+              <span class="strip-label" id="senseStripLabel">Sense:</span>
+              <div class="strip-chips" id="senseChips"></div>
+            </div>
+
+            <div class="steering-strip domains-strip" id="domainsStrip" hidden role="group" aria-label="Adjacent Wiktionary domains">
+              <span class="strip-label">Domains:</span>
+              <div class="strip-chips" id="domainChips"></div>
+            </div>
+          </div>
+
+          <div class="angles-row" id="anglesRow" hidden aria-label="Optional LLM spark angles">
+            <span class="strip-label strip-label--llm">LLM sparks:</span>
+            <div class="angles-chips" id="anglesChips"></div>
+            <div class="angles-controls">
+              <button type="button" id="refreshAnglesBtn" class="angles-refresh-btn" title="Generate fresh LLM spark angles" hidden>
+                Refresh
+              </button>
+              <button type="button" id="dismissAnglesBtn" class="angles-dismiss-btn" title="Dismiss LLM sparks" aria-label="Dismiss LLM sparks">
+                ×
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Subtle First-Load Static Asset Progress Bar -->
+  <div class="load-progress" id="loadProgress" role="status" aria-live="polite" hidden>
+    <div class="container load-progress-inner">
+      <span class="load-progress-label" id="loadProgressLabel">Downloading lexicon…</span>
+      <div class="load-progress-track" aria-hidden="true">
+        <div class="load-progress-fill" id="loadProgressFill"></div>
+      </div>
+      <span class="load-progress-pct" id="loadProgressPct">0%</span>
+    </div>
+  </div>
+
+  <!-- Slim Horizontal Filter Strip -->
+  <section class="filter-band" aria-label="Search filters">
+    <div class="container filter-strip">
+      <div class="regex-box" id="regexBox">
+        <input
+          type="text"
+          id="regexInput"
+          class="regex-input"
+          placeholder="/^[a-z]{4,7}$/"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Regex filter (press / to focus)"
+        >
+        <span class="match-count" id="matchCount" aria-live="polite">—</span>
+      </div>
+
+      <div class="slider-group">
+        <label class="slider-title" for="obscuritySlider">Obscurity</label>
+        <span class="slider-end">Common</span>
+        <input
+          type="range"
+          id="obscuritySlider"
+          class="editorial-slider"
+          min="0"
+          max="1"
+          step="0.01"
+          value="0.55"
+          aria-label="Obscurity: Common to Rare"
+        >
+        <span class="slider-end">Rare</span>
+      </div>
+
+      <div class="slider-group">
+        <label class="slider-title" for="lateralSlider">Lateral</label>
+        <span class="slider-end">Synonyms</span>
+        <input
+          type="range"
+          id="lateralSlider"
+          class="editorial-slider"
+          min="0"
+          max="1"
+          step="0.01"
+          value="0.55"
+          aria-label="Lateral distance: Synonyms to Craft and Adjacent"
+        >
+        <span class="slider-end">Craft/Adjacent</span>
+      </div>
+
+      <div class="filter-right">
+        <div class="segmented-control" id="posControl" role="group" aria-label="Part of speech filter">
+          <button type="button" class="seg-btn is-active" data-filter="noun" aria-pressed="true">Nouns</button>
+          <button type="button" class="seg-btn" data-filter="adj" aria-pressed="false">Adj</button>
+          <button type="button" class="seg-btn" data-filter="verb" aria-pressed="false">Verbs</button>
+          <button type="button" class="seg-btn" data-filter="phrase" aria-pressed="false">Phrases</button>
+        </div>
+
+        <button
+          type="button"
+          id="blendToggle"
+          class="blend-toggle"
+          data-blend="centroid"
+          title="Blend mode: Mix combines all active seeds into one centroid. Click to switch to Any (matches any single seed)."
+          aria-label="Toggle seed blend mode"
+        >
+          <span class="blend-label">Blend:</span>
+          <span class="blend-value" id="blendValue">Mix</span>
+        </button>
+      </div>
+    </div>
+    <div class="container regex-error-row" id="regexErrorRow" hidden>
+      <span class="regex-error-msg" id="regexErrorMsg" role="alert"></span>
+    </div>
+  </section>
+
+  <!-- Main Asymmetric Two-Column Workspace -->
+  <main class="container workspace" id="top">
+    <!-- Left Column: Breadcrumb Trail + Infinite Specimen Stream -->
+    <section class="stream-column" aria-label="Specimen candidates">
+      <div class="trail-bar">
+        <nav class="breadcrumbs" id="breadcrumbs" aria-label="Exploration trail"></nav>
+        <div class="trail-actions">
+          <span class="stream-timing" id="streamTiming" aria-hidden="true"></span>
+          <button type="button" id="clearAllBtn" class="clear-btn">Clear</button>
+        </div>
+      </div>
+
+      <div class="specimen-list" id="specimenList" role="list" aria-live="polite"></div>
+
+      <div class="empty-state" id="emptyState" hidden>
+        <p class="empty-title" id="emptyTitle">No matching specimens</p>
+        <p class="empty-body" id="emptyBody">Try widening your regex pattern, lowering obscurity, or clearing a filter.</p>
+        <button type="button" id="emptyResetBtn" class="secondary-btn">Reset filters</button>
+      </div>
+
+      <div class="stream-footer" id="streamFooter">
+        <span id="streamStatus">Loading lexicon…</span>
+      </div>
+      <div class="scroll-sentinel" id="scrollSentinel" aria-hidden="true"></div>
+    </section>
+
+    <!-- Right Sidebar: Sticky Inspector + Shortlist -->
+    <aside class="sidebar" aria-label="Word inspector and shortlist">
+      <!-- Inspector Card -->
+      <section class="card inspector-card" id="inspectorCard" aria-label="Word inspector">
+        <div class="card-eyebrow">INSPECTOR</div>
+
+        <div class="inspector-empty" id="inspectorEmpty">
+          <p>Select any specimen row to inspect its definitions and Wiktionary neighbors.</p>
+        </div>
+
+        <div class="inspector-content" id="inspectorContent" hidden>
+          <div class="inspector-head">
+            <h2 class="inspector-word" id="inspectorWord"></h2>
+            <button type="button" id="inspectorPivotBtn" class="pivot-btn">
+              <span>Pivot</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+
+          <div class="inspector-meta" id="inspectorMeta"></div>
+
+          <ol class="inspector-defs" id="inspectorDefs"></ol>
+
+          <div class="neighbors-section" id="neighborsSection" hidden>
+            <div class="card-eyebrow neighbors-eyebrow">WIKTIONARY NEIGHBORS</div>
+            <div class="neighbors-list" id="neighborsList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Shortlist Card -->
+      <section class="card shortlist-card" aria-label="Starred shortlist">
+        <div class="shortlist-head">
+          <h2 class="shortlist-title">Shortlist (<span id="shortlistCount">0</span>)</h2>
+          <button type="button" id="copyListBtn" class="copy-btn" disabled>Copy list</button>
+        </div>
+
+        <div class="shortlist-empty" id="shortlistEmpty">
+          Click <span class="empty-star" aria-hidden="true">★</span> on any specimen to save it here and check PyPI &amp; npm availability.
+        </div>
+
+        <ul class="shortlist-list" id="shortlistList"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

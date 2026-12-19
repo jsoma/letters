@@ -7,3 +7,10 @@ data/*.npy
 data/*.json
 data/*.gz
 data/*.jsonl
+dist/data/*.bin
+dist/data/*.bin.gz
+dist/data/*.json.gz
+dist/data/compass.json
+dist/data/meta.json
+dist/model/
+dist/vendor/
