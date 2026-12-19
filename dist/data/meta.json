@@ -1,0 +1,111 @@
+{
+  "version": "v1",
+  "cache_key": "name-explorer-v1-2398d972b8c7",
+  "model": "Xenova/bge-small-en-v1.5",
+  "model_file": "model/model_quantized.onnx",
+  "tokenizer_file": "model/tokenizer.json",
+  "pooling": "cls",
+  "max_length": 64,
+  "count": 100000,
+  "dim": 384,
+  "domains_count": 1195,
+  "unique_entry_domains_count": 2459,
+  "domain_memberships_count": 108953,
+  "nnz": 1116994,
+  "pos_names": [
+    "noun",
+    "adj",
+    "verb",
+    "adv",
+    "phrase"
+  ],
+  "pos_counts": {
+    "noun": 55616,
+    "adj": 19777,
+    "verb": 5154,
+    "adv": 2453,
+    "phrase": 17000
+  },
+  "ngram_counts": {
+    "1": 83000,
+    "2": 16073,
+    "3": 927
+  },
+  "quantization": {
+    "scheme": "int8_per_row_max_abs",
+    "sample_size": 1000,
+    "max_cosine_error": 0.000223,
+    "mean_cosine_error": 0.0001211,
+    "max_raw_dot_error": 0.0026819
+  },
+  "assets": {
+    "data/gloss_vecs.int8.bin": {
+      "bytes": 38800016,
+      "raw_bytes": 38800016,
+      "sha256": "17212fbb93afa38b"
+    },
+    "data/lexicon.json.gz": {
+      "bytes": 7067939,
+      "raw_bytes": 19334364,
+      "sha256": "044695888b552d09"
+    },
+    "data/domains.bin.gz": {
+      "bytes": 1966654,
+      "raw_bytes": 2299092,
+      "sha256": "26f357c493f4726e"
+    },
+    "data/bidir_graph.bin.gz": {
+      "bytes": 5373446,
+      "raw_bytes": 9335972,
+      "sha256": "63586ef4da7bb0c7"
+    },
+    "data/compass.json": {
+      "bytes": 13061,
+      "raw_bytes": 13061,
+      "sha256": "8b39944092e6af0d"
+    },
+    "model/model_quantized.onnx": {
+      "bytes": 34014426,
+      "raw_bytes": 34014426,
+      "sha256": "6c9c6101a956d62d"
+    },
+    "model/tokenizer.json": {
+      "bytes": 711396,
+      "raw_bytes": 711396,
+      "sha256": "d241a60d5e8f04cc"
+    },
+    "model/config.json": {
+      "bytes": 683,
+      "raw_bytes": 683,
+      "sha256": "fa73f90bf92c8cac"
+    },
+    "vendor/ort/ort.wasm.min.mjs": {
+      "bytes": 53725,
+      "raw_bytes": 53725,
+      "sha256": "c21d9c326d453a4a"
+    },
+    "vendor/ort/ort.wasm.min.js": {
+      "bytes": 53796,
+      "raw_bytes": 53796,
+      "sha256": "b8a78c408c40da65"
+    },
+    "vendor/ort/ort.wasm.bundle.min.mjs": {
+      "bytes": 77024,
+      "raw_bytes": 77024,
+      "sha256": "51bd716817576732"
+    },
+    "vendor/ort/ort-wasm-simd-threaded.mjs": {
+      "bytes": 24738,
+      "raw_bytes": 24738,
+      "sha256": "30ed0b5cd1182ede"
+    },
+    "vendor/ort/ort-wasm-simd-threaded.wasm": {
+      "bytes": 14848852,
+      "raw_bytes": 14848852,
+      "sha256": "4b884c203b0fa48d"
+    }
+  },
+  "total_asset_bytes": 103005756,
+  "total_raw_bytes": 119567145,
+  "built_at": "2026-12-19T19:11:02.178386+00:00"
+}
