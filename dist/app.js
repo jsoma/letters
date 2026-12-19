@@ -2818,7 +2818,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       gt: "GT",
     };
     let fontModalOpen = false;
-    let fontScope = "all";
+    let fontScope = "headline";
+    const fontOverrides = {};
 
     function setFontModalStatus(msg, isError = false) {
       if (!el.fontModalStatus) return;
@@ -2850,32 +2851,58 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       return cleaned === cleaned.toLowerCase() ? [titled, cleaned] : [cleaned, titled];
     }
 
-    function applyFontCssVars(family, scope) {
+    function syncAllFontCssVars() {
       const root = document.documentElement.style;
-      root.removeProperty("--font-display");
-      root.removeProperty("--font-serif");
-      root.removeProperty("--font-sans");
-      root.removeProperty("--font-mono");
-      if (!family) return;
-      const safe = family.replace(/["\\]/g, "");
-      if (scope === "all") {
-        root.setProperty("--font-display", `"${safe}", Georgia, serif`);
-        root.setProperty("--font-serif", `"${safe}", Georgia, serif`);
-        root.setProperty("--font-sans", `"${safe}", -apple-system, BlinkMacSystemFont, sans-serif`);
-      } else if (scope === "serif") {
-        root.setProperty("--font-display", `"${safe}", Georgia, serif`);
-        root.setProperty("--font-serif", `"${safe}", Georgia, serif`);
-      } else if (scope === "sans") {
-        root.setProperty("--font-sans", `"${safe}", -apple-system, BlinkMacSystemFont, sans-serif`);
-      } else if (scope === "mono") {
-        root.setProperty("--font-mono", `"${safe}", ui-monospace, monospace`);
+      const slots = {
+        headline: ["--font-display", "Georgia, serif"],
+        serif: ["--font-serif", "Georgia, serif"],
+        sans: ["--font-sans", "-apple-system, BlinkMacSystemFont, sans-serif"],
+        mono: ["--font-mono", "ui-monospace, monospace"],
+      };
+      for (const [slot, [cssVar, fallback]] of Object.entries(slots)) {
+        const fam = fontOverrides[slot];
+        if (fam) {
+          const safe = fam.replace(/["\\]/g, "");
+          root.setProperty(cssVar, `"${safe}", ${fallback}`);
+        } else {
+          root.removeProperty(cssVar);
+        }
       }
     }
 
-    async function loadAndApplyGoogleFont(rawFamily, scope = "all", { persist = true } = {}) {
+    function ensureGoogleFontLink(slotKey, href) {
+      const linkId = `wsDynamicFontLink_${slotKey}`;
+      let link = document.getElementById(linkId);
+      if (!link) {
+        link = document.createElement("link");
+        link.id = linkId;
+        link.rel = "stylesheet";
+        document.head.appendChild(link);
+      }
+      if (link.href === href) return Promise.resolve();
+      return new Promise((resolve) => {
+        link.onload = resolve;
+        link.onerror = resolve;
+        link.href = href;
+      });
+    }
+
+    async function loadAndApplyGoogleFont(rawFamily, scope = "headline", { persist = true } = {}) {
       const candidates = buildFontNameCandidates(rawFamily);
       if (candidates.length === 0) {
-        resetGoogleFont();
+        if (scope === "all") {
+          resetGoogleFont();
+        } else {
+          delete fontOverrides[scope];
+          syncAllFontCssVars();
+          if (persist) {
+            try {
+              if (Object.keys(fontOverrides).length === 0) localStorage.removeItem(FONT_STORAGE_KEY);
+              else localStorage.setItem(FONT_STORAGE_KEY, JSON.stringify({ overrides: fontOverrides, lastScope: scope }));
+            } catch {}
+          }
+          setFontModalStatus(`Reset ${scope} to default`);
+        }
         return true;
       }
       setFontModalStatus("Loading…");
@@ -2884,6 +2911,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       for (const cand of candidates) {
         const encoded = encodeURIComponent(cand).replace(/%20/g, "+");
         const urls = [
+          `https://fonts.googleapis.com/css2?family=${encoded}:wght@400;500;600;700;800&display=swap`,
           `https://fonts.googleapis.com/css2?family=${encoded}:wght@400;500;600;700&display=swap`,
           `https://fonts.googleapis.com/css2?family=${encoded}:wght@400;700&display=swap`,
           `https://fonts.googleapis.com/css2?family=${encoded}&display=swap`,
@@ -2908,32 +2936,30 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
         return false;
       }
 
-      let link = document.getElementById("wsDynamicFontLink");
-      if (!link) {
-        link = document.createElement("link");
-        link.id = "wsDynamicFontLink";
-        link.rel = "stylesheet";
-        document.head.appendChild(link);
-      }
-      if (link.href !== matchedHref) {
-        await new Promise((resolve) => {
-          link.onload = resolve;
-          link.onerror = resolve;
-          link.href = matchedHref;
-        });
-      }
+      await ensureGoogleFontLink(scope === "all" ? "all" : scope, matchedHref);
 
-      applyFontCssVars(matchedFamily, scope);
+      if (scope === "all") {
+        fontOverrides.headline = matchedFamily;
+        fontOverrides.serif = matchedFamily;
+        fontOverrides.sans = matchedFamily;
+      } else {
+        fontOverrides[scope] = matchedFamily;
+      }
+      syncAllFontCssVars();
+
       if (document.fonts && typeof document.fonts.load === "function") {
         try {
-          await document.fonts.load(`16px "${matchedFamily}"`);
+          await document.fonts.load(`700 24px "${matchedFamily}"`);
         } catch {
           // Ignore font load race
         }
       }
       if (persist) {
         try {
-          localStorage.setItem(FONT_STORAGE_KEY, JSON.stringify({ family: matchedFamily, scope }));
+          localStorage.setItem(
+            FONT_STORAGE_KEY,
+            JSON.stringify({ overrides: fontOverrides, lastScope: scope })
+          );
         } catch {
           // Ignore storage quota errors
         }
@@ -2944,9 +2970,11 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     }
 
     function resetGoogleFont() {
-      applyFontCssVars(null, "all");
-      const link = document.getElementById("wsDynamicFontLink");
-      if (link) link.remove();
+      for (const key of Object.keys(fontOverrides)) delete fontOverrides[key];
+      syncAllFontCssVars();
+      for (const link of document.querySelectorAll('link[id^="wsDynamicFontLink"]')) {
+        link.remove();
+      }
       try {
         localStorage.removeItem(FONT_STORAGE_KEY);
       } catch {
@@ -2962,6 +2990,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       el.fontModal.hidden = false;
       syncFontScopeButtons();
       if (el.fontModalInput) {
+        el.fontModalInput.value = fontOverrides[fontScope] || "";
         el.fontModalInput.focus();
         el.fontModalInput.select();
       }
@@ -2973,11 +3002,23 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       el.fontModal.hidden = true;
     }
 
-    // Restore persisted font override if present
+    // Restore persisted font override(s) if present
     try {
       const savedFont = JSON.parse(localStorage.getItem(FONT_STORAGE_KEY) || "null");
-      if (savedFont && savedFont.family) {
-        fontScope = ["all", "serif", "sans", "mono"].includes(savedFont.scope) ? savedFont.scope : "all";
+      if (savedFont && savedFont.overrides && typeof savedFont.overrides === "object") {
+        if (["headline", "serif", "sans", "mono", "all"].includes(savedFont.lastScope)) {
+          fontScope = savedFont.lastScope;
+        }
+        syncFontScopeButtons();
+        for (const [slot, fam] of Object.entries(savedFont.overrides)) {
+          if (["headline", "serif", "sans", "mono"].includes(slot) && fam) {
+            loadAndApplyGoogleFont(fam, slot, { persist: false });
+          }
+        }
+      } else if (savedFont && savedFont.family) {
+        fontScope = ["headline", "serif", "sans", "mono", "all"].includes(savedFont.scope)
+          ? savedFont.scope
+          : "headline";
         syncFontScopeButtons();
         loadAndApplyGoogleFont(savedFont.family, fontScope, { persist: false });
       }
@@ -2994,10 +3035,12 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       el.fontScopeGroup.addEventListener("click", (ev) => {
         const btn = ev.target.closest(".font-scope-btn");
         if (!btn) return;
-        fontScope = btn.dataset.scope || "all";
+        fontScope = btn.dataset.scope || "headline";
         syncFontScopeButtons();
-        if (el.fontModalInput && el.fontModalInput.value.trim()) {
-          loadAndApplyGoogleFont(el.fontModalInput.value, fontScope);
+        if (el.fontModalInput) {
+          el.fontModalInput.value = fontOverrides[fontScope] || "";
+          el.fontModalInput.focus();
+          el.fontModalInput.select();
         }
       });
     }
