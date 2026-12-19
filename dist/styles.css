@@ -1,5 +1,5 @@
 /* ==========================================================================
-   a large bag of letters – shaken! shaken!
+   a large bag of letters, shaken! shaken!
    Warm Editorial Paper & Ink Design System
    ========================================================================== */
 
@@ -111,26 +111,20 @@ a:focus-visible {
 }
 
 .brand {
-  flex: 0 0 186px;
+  flex: 0 0 200px;
   padding-top: 2px;
 }
 
 .brand-wordmark {
   display: block;
   font-family: var(--font-display);
-  font-size: 29px;
+  font-size: 36px;
   font-weight: 800;
   font-variation-settings: "SOFT" 50, "WONK" 1;
   line-height: 1.02;
   letter-spacing: -0.03em;
   color: var(--ink-primary);
   text-decoration: none;
-}
-
-.brand-shake {
-  font-style: italic;
-  font-weight: 800;
-  color: inherit;
 }
 
 .vibe-column {
@@ -1915,11 +1909,11 @@ a:focus-visible {
   }
 
   .brand {
-    flex-basis: 168px;
+    flex-basis: 184px;
   }
 
   .brand-wordmark {
-    font-size: 25px;
+    font-size: 30px;
   }
 
   .workspace {

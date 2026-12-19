@@ -1,5 +1,5 @@
 /**
- * a large bag of letters – shaken! shaken! — 100% Pure Static Frontend (zero Python backend).
+ * a large bag of letters, shaken! shaken! — 100% Pure Static Frontend (zero Python backend).
  *
  * - Runs all semantic search, regex pre-filtering, Wiktionary PPR, domain centroids,
  *   and ONNX Runtime Web WASM embedding inside `./worker.js`.
@@ -1983,7 +1983,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       const headers = {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
-        "X-Title": "a large bag of letters - shaken! shaken!",
+        "X-Title": "a large bag of letters, shaken! shaken!",
       };
       if (window.location && window.location.origin && window.location.origin !== "null") {
         headers["HTTP-Referer"] = window.location.origin;
@@ -3120,7 +3120,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       state.stats = stats;
       state.workerReady = true;
       if (stats && typeof stats.count === "number") {
-        el.brandReset.title = `a large bag of letters – shaken! shaken! · ${formatNumber(stats.count)} entries`;
+        el.brandReset.title = `a large bag of letters, shaken! shaken! · ${formatNumber(stats.count)} entries`;
       }
       runFreshSearch({ autoInspectFirst: true });
     } catch (err) {
