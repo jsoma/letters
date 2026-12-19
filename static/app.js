@@ -41,7 +41,7 @@
     trail: defaultTrail(),
     angles: [],
     anglesProvider: "",
-    activeAngles: new Set(),
+    activeAngles: new Map(),
     anglesOpen: false,
     anglesLoadedKey: "",
     anglesLoading: false,
@@ -162,6 +162,20 @@
 
   function seedsSignature(seeds) {
     return seeds.map((s) => `${s.mode}:${s.text.toLowerCase()}`).join("|");
+  }
+
+  function normalizeAngleItem(raw) {
+    if (raw && typeof raw === "object") {
+      const rawLabel = typeof raw.label === "string" ? raw.label.trim() : "";
+      const rawQuery = typeof raw.query === "string" ? raw.query.trim() : "";
+      const label = rawLabel || rawQuery;
+      const query = rawQuery || rawLabel;
+      if (!label) return null;
+      return { label, query };
+    }
+    const text = String(raw || "").trim();
+    if (!text) return null;
+    return { label: text, query: text };
   }
 
   function computeRarityDots(rarity, zipf) {
@@ -313,9 +327,26 @@
     if (state.posFilters.has("verb")) pos.push("verb");
     if (state.posFilters.has("phrase")) pos.push("phrase");
 
+    let angles = [];
+    if (state.activeAngles.size > 0) {
+      angles = Array.from(state.activeAngles.values()).map((a) => ({
+        label: a.label,
+        query: a.query,
+      }));
+    } else if (
+      Number(state.lateral) > 0.05 &&
+      state.angles.length > 0 &&
+      state.anglesLoadedKey === seedsSignature(state.seeds)
+    ) {
+      angles = state.angles.map((a) => ({
+        label: a.label,
+        query: a.query,
+      }));
+    }
+
     return {
       seeds: cloneSeeds(state.seeds),
-      angles: Array.from(state.activeAngles),
+      angles,
       regex: normalizeRegex(state.regexRaw),
       obscurity: Number(state.obscurity),
       lateral: Number(state.lateral),
@@ -416,10 +447,10 @@
     for (const angle of state.angles) {
       const chip = document.createElement("button");
       chip.type = "button";
-      const active = state.activeAngles.has(angle);
+      const active = state.activeAngles.has(angle.label);
       chip.className = active ? "angle-chip is-active" : "angle-chip";
       chip.setAttribute("aria-pressed", active ? "true" : "false");
-      chip.title = active ? "Remove this lateral angle" : "Search along this lateral angle";
+      chip.title = angle.query;
 
       if (active) {
         const dot = document.createElement("span");
@@ -429,14 +460,17 @@
       }
 
       const txt = document.createElement("span");
-      txt.textContent = angle;
+      txt.textContent = angle.label;
       chip.appendChild(txt);
 
       chip.addEventListener("click", () => {
-        if (state.activeAngles.has(angle)) {
-          state.activeAngles.delete(angle);
+        if (state.activeAngles.has(angle.label)) {
+          state.activeAngles.delete(angle.label);
         } else {
-          state.activeAngles.add(angle);
+          state.activeAngles.set(angle.label, {
+            label: angle.label,
+            query: angle.query,
+          });
         }
         renderAngles();
         runFreshSearch();
@@ -1269,13 +1303,33 @@
           refresh: Boolean(force),
         }),
       });
-      if (seq !== anglesSeq) return;
+      if (seq !== anglesSeq || seedsSignature(state.seeds) !== sig) return;
 
-      state.angles = Array.isArray(data.angles) ? data.angles : [];
+      const rawAngles = Array.isArray(data.angles) ? data.angles : [];
+      const normalized = [];
+      const seenLabels = new Set();
+      for (const item of rawAngles) {
+        const parsed = normalizeAngleItem(item);
+        if (!parsed) continue;
+        const key = parsed.label.toLowerCase();
+        if (seenLabels.has(key)) continue;
+        seenLabels.add(key);
+        normalized.push(parsed);
+      }
+
+      state.angles = normalized;
       state.anglesProvider = data.provider || "";
       state.anglesLoadedKey = sig;
       state.anglesLoading = false;
       renderAngles();
+
+      if (
+        state.activeAngles.size === 0 &&
+        Number(state.lateral) > 0.05 &&
+        state.angles.length > 0
+      ) {
+        runFreshSearch({ autoInspectFirst: true });
+      }
     } catch {
       if (seq !== anglesSeq) return;
       state.anglesLoading = false;
@@ -1334,11 +1388,9 @@
 
   function onSeedsChanged() {
     state.activeAngles.clear();
-    if (state.anglesOpen) {
-      fetchAngles({ force: false });
-    } else {
-      renderAngles();
-    }
+    state.angles = [];
+    state.anglesLoadedKey = "";
+    fetchAngles({ force: false });
   }
 
   function addSeedFromInput(raw) {
@@ -1669,11 +1721,12 @@
         renderAngles();
       } else {
         state.anglesOpen = true;
-        fetchAngles({ force: state.anglesLoadedKey !== sig });
+        fetchAngles({ force: false });
       }
     });
 
     el.refreshAnglesBtn.addEventListener("click", () => {
+      state.activeAngles.clear();
       fetchAngles({ force: true });
     });
 
@@ -1702,6 +1755,14 @@
       state.lateral = parseFloat(el.lateralSlider.value);
       clearTimeout(sliderDebounceTimer);
       sliderDebounceTimer = setTimeout(() => {
+        if (
+          state.lateral > 0.05 &&
+          state.seeds.length > 0 &&
+          state.anglesLoadedKey !== seedsSignature(state.seeds) &&
+          !state.anglesLoading
+        ) {
+          fetchAngles({ force: false });
+        }
         runFreshSearch();
       }, 110);
     };
@@ -1754,12 +1815,8 @@
       renderVibePills();
       syncFilterControls();
       renderBreadcrumbs();
+      onSeedsChanged();
       runFreshSearch({ autoInspectFirst: true });
-      if (state.anglesOpen) {
-        fetchAngles({ force: false });
-      } else {
-        renderAngles();
-      }
     });
 
     // Inspector Pivot button
@@ -1856,7 +1913,7 @@
 
     // Pre-expand lateral angles on initial showcase load so chips appear beneath the Vibe Bar
     state.anglesOpen = true;
-    fetchAngles({ force: true });
+    fetchAngles({ force: false });
   }
 
   init();

@@ -27,7 +27,7 @@ class SeedPayload(BaseModel):
 
 class SearchRequest(BaseModel):
     seeds: list[SeedPayload | str] = Field(default_factory=list)
-    angles: list[str] = Field(default_factory=list)
+    angles: list[str | dict[str, Any]] = Field(default_factory=list)
     regex: str = Field(default="", max_length=200)
     obscurity: float = Field(default=0.5, ge=0.0, le=1.0)
     lateral: float = Field(default=0.5, ge=0.0, le=1.0)

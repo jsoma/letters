@@ -162,6 +162,25 @@ def test_expand_angles_endpoint(api_client: TestClient) -> None:
     assert data["provider"] == "local-categories"
     assert isinstance(data["angles"], list)
     assert 1 <= len(data["angles"]) <= 6
+    assert all(isinstance(a, dict) and "label" in a and "query" in a for a in data["angles"])
+
+    # /api/search accepts both structured {label, query} angles and plain string angles
+    search_structured = api_client.post(
+        "/api/search",
+        json={
+            "seeds": [{"text": "ledger", "mode": "pin"}],
+            "angles": [
+                {"label": "Oakgall ink", "query": "iron gall, oakgall, botanical pigment"},
+                "bookbinding paper",
+            ],
+            "lateral": 0.65,
+            "limit": 10,
+        },
+    )
+    assert search_structured.status_code == 200
+    items = search_structured.json()["items"]
+    assert len(items) > 0
+    assert any(it["origin"] == "angle" for it in items)
 
 
 def test_availability_endpoint(api_client: TestClient) -> None:

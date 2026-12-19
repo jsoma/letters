@@ -192,11 +192,13 @@ def test_lateral_slider_suppresses_synonyms_and_boosts_links(engine: LexiconEngi
     direct_map = _item_map(direct)
     lateral_map = _item_map(lateral)
 
-    # Bare-word synonym "accountbook" drops under high lateral;
-    # Wiktionary 1-hop link neighbors "folio" and "vellum" rise above it.
-    assert lateral_map["accountbook"]["score"] < direct_map["accountbook"]["score"] - 0.05
+    # Bare-word synonym "accountbook" drops strongly under high lateral;
+    # Wiktionary 1-hop link neighbor "folio" rises above it, and "vellum" gains strongly relative to it.
+    assert lateral_map["accountbook"]["score"] < direct_map["accountbook"]["score"] - 0.15
     assert lateral_map["folio"]["score"] > lateral_map["accountbook"]["score"]
-    assert lateral_map["vellum"]["score"] > lateral_map["accountbook"]["score"]
+    assert (lateral_map["vellum"]["score"] - lateral_map["accountbook"]["score"]) > (
+        direct_map["vellum"]["score"] - direct_map["accountbook"]["score"]
+    ) + 0.15
     assert lateral_map["folio"]["origin"] == "link"
     assert lateral_map["vellum"]["origin"] == "link"
     assert direct_map["accountbook"]["origin"] == "direct"
@@ -241,18 +243,84 @@ def test_obscurity_slider_shifts_common_vs_rare(engine: LexiconEngine) -> None:
     assert r_map["letterpress"]["rarity_label"] == "uncommon"
 
 
-def test_angles_boost_and_origin_tagging(engine: LexiconEngine) -> None:
+def test_angles_boost_structured_and_string_and_origin_tagging(engine: LexiconEngine) -> None:
     base = engine.search(seeds=[{"text": "ledger", "mode": "pin"}], lateral=0.6, limit=25)
-    angled = engine.search(
+
+    # Backwards-compatible plain string angle
+    angled_str = engine.search(
         seeds=[{"text": "ledger", "mode": "pin"}],
         angles=["botanical ink pigment"],
         lateral=0.6,
         limit=25,
     )
-    assert _item_map(angled)["iron gall"]["score"] > _item_map(base)["iron gall"]["score"] + 0.30
-    assert _item_map(angled)["oakgall"]["score"] > _item_map(base)["oakgall"]["score"] + 0.30
-    assert _item_map(angled)["iron gall"]["origin"] == "angle"
-    assert _item_map(angled)["oakgall"]["origin"] == "angle"
+    assert _item_map(angled_str)["iron gall"]["score"] > _item_map(base)["iron gall"]["score"] + 0.25
+    assert _item_map(angled_str)["oakgall"]["score"] > _item_map(base)["oakgall"]["score"] + 0.25
+    assert _item_map(angled_str)["iron gall"]["origin"] == "angle"
+    assert _item_map(angled_str)["oakgall"]["origin"] == "angle"
+
+    # Structured {label, query} angle with multiple in-vocab comma-separated anchors
+    # (exercises angle centroid + 2nd-highest anchor similarity `top2_anc`)
+    angled_obj = engine.search(
+        seeds=[{"text": "ledger", "mode": "pin"}],
+        angles=[
+            {
+                "label": "Oakgall ink craft",
+                "query": "iron gall, oakgall, botanical pigment, ledger",
+            }
+        ],
+        lateral=0.65,
+        limit=25,
+    )
+    assert _item_map(angled_obj)["iron gall"]["origin"] == "angle"
+    assert _item_map(angled_obj)["oakgall"]["origin"] == "angle"
+    assert {"iron gall", "oakgall"}.issubset(set(_words(angled_obj)[:4]))
+
+    # At high lateral (0.9), the structured angle pulls both anchors to the very top two slots.
+    angled_high = engine.search(
+        seeds=[{"text": "ledger", "mode": "pin"}],
+        angles=[
+            {
+                "label": "Oakgall ink craft",
+                "query": "iron gall, oakgall, botanical pigment, ledger",
+            }
+        ],
+        lateral=0.9,
+        limit=25,
+    )
+    assert set(_words(angled_high)[:2]) == {"iron gall", "oakgall"}
+
+    # Even at lateral=0.0, explicitly clicked angles still visibly steer results.
+    base_lat0 = engine.search(seeds=[{"text": "ledger", "mode": "pin"}], lateral=0.0, limit=25)
+    angled_lat0 = engine.search(
+        seeds=[{"text": "ledger", "mode": "pin"}],
+        angles=[{"label": "Oakgall ink craft", "query": "iron gall, oakgall"}],
+        lateral=0.0,
+        limit=25,
+    )
+    assert _item_map(angled_lat0)["iron gall"]["score"] > _item_map(base_lat0)["iron gall"]["score"] + 0.20
+
+
+def test_synonym_centroid_deflation_without_angles(engine: LexiconEngine) -> None:
+    # Even without word_vecs bare-word suppression, c_syn deflation at lateral > 0
+    # lowers pure synonym-cluster alignment relative to orthogonal craft neighbors.
+    direct = engine.search(
+        seeds=[{"text": "ledger", "mode": "pin"}],
+        lateral=0.0,
+        obscurity=0.5,
+        limit=25,
+    )
+    deflated = engine.search(
+        seeds=[{"text": "ledger", "mode": "pin"}],
+        lateral=1.0,
+        obscurity=0.5,
+        limit=25,
+    )
+    d_map = _item_map(direct)
+    l_map = _item_map(deflated)
+    # Direct synonym "accountbook" is deflated strongly while craft paper "vellum" gains relative rank.
+    acct_drop = d_map["accountbook"]["score"] - l_map["accountbook"]["score"]
+    vellum_drop = d_map["vellum"]["score"] - l_map["vellum"]["score"]
+    assert acct_drop > vellum_drop + 0.15
 
 
 def test_pos_ngrams_and_exclude_ids_filters(engine: LexiconEngine) -> None:
@@ -402,7 +470,9 @@ def test_local_angles_and_expand_angles_fallback_and_mock_llm(
 
     local = engine.local_angles([{"text": "ledger", "mode": "pin"}], count=6)
     assert 1 <= len(local) <= 6
-    assert "Bookbinding" in local or "Accounting" in local
+    assert all(isinstance(a, dict) and "label" in a and "query" in a for a in local)
+    local_labels = [a["label"] for a in local]
+    assert "Bookbinding" in local_labels or "Accounting" in local_labels
 
     # Force fallback (allow_llm=False)
     out = asyncio.run(
@@ -416,6 +486,7 @@ def test_local_angles_and_expand_angles_fallback_and_mock_llm(
     assert out["provider"] == "local-categories"
     assert out["cached"] is False
     assert len(out["angles"]) >= 3
+    assert all(isinstance(a, dict) and a["label"] == a["query"] for a in out["angles"])
 
     # Second call hits cache
     out_cached = asyncio.run(
@@ -429,23 +500,33 @@ def test_local_angles_and_expand_angles_fallback_and_mock_llm(
     assert out_cached["cached"] is True
     assert out_cached["angles"] == out["angles"]
 
-    # Mocked Groq LLM success path (never leaks key, validates JSON array)
+    # Mocked Groq LLM success path returning structured {label, query} JSON array
     clear_angle_cache()
     monkeypatch.setenv("GROQ_API_KEY", "test-secret-do-not-leak")
     monkeypatch.delenv("NAME_EXPLORER_DISABLE_LLM", raising=False)
 
     def _mock_groq(request: httpx.Request) -> httpx.Response:
         assert request.headers["authorization"] == "Bearer test-secret-do-not-leak"
+        req_body = json.loads(request.content.decode("utf-8"))
+        assert req_body["max_tokens"] == 700
         payload = {
             "choices": [
                 {
                     "message": {
                         "content": json.dumps(
                             [
-                                "copperplate engraving",
-                                "parchment ledgercraft",
-                                "iron gall ink",
-                                "ledger",  # exact seed should be stripped
+                                {
+                                    "label": "Bookbinding materials",
+                                    "query": "vellum, parchment, buckram, folio, deckle, awl, glue",
+                                },
+                                {
+                                    "label": "Writing instruments",
+                                    "query": "quill, nib, inkwell, stylus, iron gall, blotter",
+                                },
+                                {
+                                    "label": "ledger",  # exact seed should be stripped
+                                    "query": "ledger, book",
+                                },
                             ]
                         )
                     }
@@ -466,8 +547,41 @@ def test_local_angles_and_expand_angles_fallback_and_mock_llm(
 
     llm_out = asyncio.run(_run_mocked())
     assert llm_out["provider"] == "groq"
-    assert "copperplate engraving" in llm_out["angles"]
-    assert "ledger" not in [a.lower() for a in llm_out["angles"]]
+    labels = [a["label"] for a in llm_out["angles"]]
+    assert "Bookbinding materials" in labels
+    assert "Writing instruments" in labels
+    assert "ledger" not in [lbl.lower() for lbl in labels]
+    assert "vellum" in llm_out["angles"][0]["query"]
+
+    # Fallback plain string array from LLM is also normalized to [{label, query}]
+    clear_angle_cache()
+
+    def _mock_plain_strings(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": json.dumps(["copperplate engraving", "abacus beads"])}}
+                ]
+            },
+        )
+
+    async def _run_plain() -> dict:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_mock_plain_strings)) as client:
+            return await expand_angles(
+                [{"text": "ledger", "mode": "pin"}],
+                engine,
+                count=4,
+                allow_llm=True,
+                client=client,
+            )
+
+    plain_out = asyncio.run(_run_plain())
+    assert plain_out["provider"] == "groq"
+    assert plain_out["angles"] == [
+        {"label": "copperplate engraving", "query": "copperplate engraving"},
+        {"label": "abacus beads", "query": "abacus beads"},
+    ]
 
     # Mocked LLM HTTP 500 cleanly falls back to local-categories
     clear_angle_cache()

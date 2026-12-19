@@ -1,4 +1,4 @@
-"""Optional LLM lateral angle expander with clean offline category fallback."""
+"""Optional LLM lateral angle expander with structured {label, query} craft domains."""
 
 from __future__ import annotations
 
@@ -102,24 +102,35 @@ def _build_prompt(norm_seeds: list[dict[str, str]], count: int) -> str:
     avoid_clause = f" Avoid concepts related to: {', '.join(negatives)}." if negatives else ""
     return (
         f"Given these naming seed concepts: {pos_str}.{avoid_clause} "
-        f"Return a JSON array of exactly {count} concise 2-3 word lateral craft, material, "
-        f"historical workshop, natural phenomenon, or metaphorical domain phrases for discovering "
-        f"evocative product names. Do NOT return direct synonyms or repeat the seed words. "
-        f"Respond ONLY with a valid JSON array of strings."
+        f"Propose {count} distinct lateral angles grounded in concrete physical objects, "
+        f"raw materials, hand tools, workshop craft, historical artifacts, measurements, "
+        f"marks, or related professions connected to the seeds. "
+        f"Do NOT return direct synonyms of the seeds, do NOT repeat the seed words, "
+        f"and do NOT invent poetic or fantasy titles like 'Cosmic Record' or 'Memory Palace'. "
+        f"Return ONLY a valid JSON array of {count} objects with exact keys "
+        f'{{"label": "2-3 word plain domain", '
+        f'"query": "8-10 concrete dictionary-style nouns and materials, comma-separated"}}.'
     )
+
+
+def _clean_text(raw: str, max_len: int) -> str:
+    cleaned = _LEAD_NUM_RE.sub("", str(raw)).strip().strip("\"'.,;:")
+    cleaned = " ".join(cleaned.split())
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].rstrip(" ,;:-")
+    return cleaned
 
 
 def _parse_and_clean_angles(
     raw_text: str,
     seed_lowers: set[str],
     count: int,
-) -> list[str]:
+) -> list[dict[str, str]]:
     text = raw_text.strip()
     if not text:
         return []
     text = _FENCE_RE.sub("", text).strip()
 
-    candidates: list[str] = []
     parsed: Any = None
     try:
         parsed = json.loads(text)
@@ -132,30 +143,44 @@ def _parse_and_clean_angles(
             except json.JSONDecodeError:
                 parsed = None
 
+    raw_items: list[Any] = []
     if isinstance(parsed, list):
-        candidates = [str(x) for x in parsed]
+        raw_items = parsed
     elif isinstance(parsed, dict):
         for key in ("angles", "phrases", "items"):
             val = parsed.get(key)
             if isinstance(val, list):
-                candidates = [str(x) for x in val]
+                raw_items = val
                 break
 
-    cleaned: list[str] = []
+    cleaned: list[dict[str, str]] = []
     seen: set[str] = set()
-    for item in candidates:
-        phrase = _LEAD_NUM_RE.sub("", item).strip().strip("\"'.,;:")
-        phrase = " ".join(phrase.split())
-        if not phrase:
+    for item in raw_items:
+        label_raw = ""
+        query_raw = ""
+        if isinstance(item, Mapping):
+            label_raw = str(item.get("label", "") or item.get("name", "") or item.get("title", ""))
+            query_raw = str(item.get("query", "") or item.get("terms", "") or item.get("keywords", ""))
+        elif isinstance(item, str):
+            label_raw = item
+            query_raw = item
+        else:
             continue
-        words = phrase.split()
-        if len(phrase) < 3 or len(phrase) > 48 or len(words) > 5:
+
+        label = _clean_text(label_raw, 40)
+        query = _clean_text(query_raw, 220) if query_raw else label
+        if not label and query:
+            label = _clean_text(query.split(",")[0], 40)
+        if not query and label:
+            query = label
+        if not label or len(label) < 2:
             continue
-        low = phrase.lower()
+
+        low = label.lower()
         if low in seen or low in seed_lowers:
             continue
         seen.add(low)
-        cleaned.append(phrase)
+        cleaned.append({"label": label, "query": query})
         if len(cleaned) >= count:
             break
     return cleaned
@@ -167,6 +192,10 @@ async def _call_provider(
     prompt: str,
     client: httpx.AsyncClient,
 ) -> str:
+    system_msg = (
+        "You output only valid JSON arrays of {label, query} objects describing concrete "
+        "craft, material, tool, and historical naming domains."
+    )
     if provider == "groq":
         resp = await client.post(
             "https://api.groq.com/openai/v1/chat/completions",
@@ -177,14 +206,11 @@ async def _call_provider(
             json={
                 "model": os.environ.get("NAME_EXPLORER_GROQ_MODEL", "openai/gpt-oss-20b"),
                 "messages": [
-                    {
-                        "role": "system",
-                        "content": "You output only compact JSON arrays of short naming domain phrases.",
-                    },
+                    {"role": "system", "content": system_msg},
                     {"role": "user", "content": prompt},
                 ],
-                "temperature": 0.7,
-                "max_tokens": 220,
+                "temperature": 0.6,
+                "max_tokens": 700,
             },
         )
         resp.raise_for_status()
@@ -203,14 +229,11 @@ async def _call_provider(
                     "NAME_EXPLORER_OPENROUTER_MODEL", "google/gemini-2.5-flash-lite"
                 ),
                 "messages": [
-                    {
-                        "role": "system",
-                        "content": "You output only compact JSON arrays of short naming domain phrases.",
-                    },
+                    {"role": "system", "content": system_msg},
                     {"role": "user", "content": prompt},
                 ],
-                "temperature": 0.7,
-                "max_tokens": 220,
+                "temperature": 0.6,
+                "max_tokens": 700,
             },
         )
         resp.raise_for_status()
@@ -228,8 +251,8 @@ async def _call_provider(
             json={
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
-                    "temperature": 0.7,
-                    "maxOutputTokens": 220,
+                    "temperature": 0.6,
+                    "maxOutputTokens": 700,
                     "responseMimeType": "application/json",
                 },
             },
@@ -250,7 +273,7 @@ async def expand_angles(
     allow_llm: bool = True,
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
-    """Generate lateral craft/material/metaphor angle chips, falling back to local categories."""
+    """Generate structured {label, query} lateral angle chips, falling back to local categories."""
     limit = max(1, min(16, int(count)))
     norm_seeds = _normalize_seeds(seeds)
     seeds_key = tuple(sorted((s["text"].lower(), s["mode"]) for s in norm_seeds))
@@ -260,13 +283,13 @@ async def expand_angles(
         _ANGLE_CACHE.move_to_end(cache_key)
         cached_val = _ANGLE_CACHE[cache_key]
         return {
-            "angles": list(cached_val["angles"]),
+            "angles": [dict(a) for a in cached_val["angles"]],
             "provider": cached_val["provider"],
             "cached": True,
         }
 
     seed_lowers = {s["text"].lower() for s in norm_seeds}
-    angles: list[str] = []
+    angles: list[dict[str, str]] = []
     provider_used = "local-categories"
 
     if allow_llm and norm_seeds:
@@ -278,7 +301,7 @@ async def expand_angles(
                     if client is not None:
                         raw_text = await _call_provider(provider_name, api_key, prompt, client)
                     else:
-                        async with httpx.AsyncClient(timeout=8.0) as owned_client:
+                        async with httpx.AsyncClient(timeout=10.0) as owned_client:
                             raw_text = await _call_provider(
                                 provider_name, api_key, prompt, owned_client
                             )
@@ -299,7 +322,10 @@ async def expand_angles(
         "provider": provider_used,
         "cached": False,
     }
-    _ANGLE_CACHE[cache_key] = {"angles": list(angles), "provider": provider_used}
+    _ANGLE_CACHE[cache_key] = {
+        "angles": [dict(a) for a in angles],
+        "provider": provider_used,
+    }
     _ANGLE_CACHE.move_to_end(cache_key)
     while len(_ANGLE_CACHE) > _CACHE_MAX:
         _ANGLE_CACHE.popitem(last=False)

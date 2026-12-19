@@ -518,24 +518,90 @@ class LexiconEngine:
         vec = _l2_normalize_vec(self.embedder.embed([text])[0])
         return vec, vec, None
 
-    def _embed_angles(self, angles: Sequence[str]) -> np.ndarray | None:
-        cleaned = [a.strip() for a in angles if a and a.strip()]
-        if not cleaned:
-            return None
+    def _build_angle_representations(
+        self,
+        angles: Sequence[str | Mapping[str, Any]],
+        pos_seed_ids: set[int],
+    ) -> tuple[np.ndarray | None, np.ndarray | None]:
+        """Build per-angle centroid vectors and unique in-vocab anchor vectors."""
+        parsed: list[tuple[str, str, str]] = []
+        for item in angles:
+            if isinstance(item, Mapping):
+                label = str(item.get("label", "") or "").strip()
+                query = str(item.get("query", "") or "").strip()
+                if not label and not query:
+                    continue
+                if label and query and label.lower() != query.lower():
+                    embed_text = f"{label}: {query}"
+                else:
+                    embed_text = label or query
+                parsed.append((label or query, query or label, embed_text))
+            elif isinstance(item, str):
+                s = item.strip()
+                if s:
+                    parsed.append((s, s, s))
 
+        if not parsed:
+            return None, None
+
+        embed_texts = [p[2] for p in parsed]
+        phrase_vecs: np.ndarray | None = None
         if self.embedder is not None:
-            vecs = self.embedder.embed(cleaned)
-            return _l2_normalize_matrix(vecs)
+            phrase_vecs = _l2_normalize_matrix(self.embedder.embed(embed_texts))
 
-        # Offline fallback if no embedder is configured: look up exact lexicon entries.
-        resolved: list[np.ndarray] = []
-        for phrase in cleaned:
-            wid = self.word_to_id.get(phrase.lower())
-            if wid is not None:
-                resolved.append(self.gloss_vecs[self.id_to_idx[wid]])
-        if not resolved:
-            return None
-        return np.vstack(resolved).astype(np.float32, copy=False)
+        angle_centroids: list[np.ndarray] = []
+        global_anchor_indices: set[int] = set()
+        global_anchors: list[np.ndarray] = []
+
+        for i, (label, query, _embed_text) in enumerate(parsed):
+            per_angle_seen: set[int] = set()
+            per_angle_anchors: list[np.ndarray] = []
+
+            for raw_term in re.split(r"[,;]+", query):
+                term = raw_term.strip().strip("\"'().").lower()
+                if not term:
+                    continue
+                wid = self.word_to_id.get(term)
+                if wid is None and term.endswith("s"):
+                    wid = self.word_to_id.get(term.rstrip("s"))
+                if wid is None or wid in pos_seed_ids:
+                    continue
+                row_idx = self.id_to_idx.get(wid)
+                if row_idx is None:
+                    continue
+                if row_idx not in per_angle_seen:
+                    per_angle_seen.add(row_idx)
+                    per_angle_anchors.append(self.gloss_vecs[row_idx])
+                if row_idx not in global_anchor_indices:
+                    global_anchor_indices.add(row_idx)
+                    global_anchors.append(self.gloss_vecs[row_idx])
+
+            p_vec: np.ndarray | None = None
+            if phrase_vecs is not None:
+                p_vec = phrase_vecs[i]
+            else:
+                wid = self.word_to_id.get(label.lower())
+                if wid is not None and wid not in pos_seed_ids:
+                    r_idx = self.id_to_idx.get(wid)
+                    if r_idx is not None:
+                        p_vec = self.gloss_vecs[r_idx]
+
+            if p_vec is not None and per_angle_anchors:
+                anc_mean = np.vstack(per_angle_anchors).mean(axis=0)
+                centroid = _l2_normalize_vec(0.5 * p_vec + 0.5 * anc_mean)
+                angle_centroids.append(centroid)
+            elif p_vec is not None:
+                angle_centroids.append(p_vec)
+            elif per_angle_anchors:
+                angle_centroids.append(_l2_normalize_vec(np.vstack(per_angle_anchors).mean(axis=0)))
+
+        angle_mat = (
+            np.vstack(angle_centroids).astype(np.float32, copy=False) if angle_centroids else None
+        )
+        anchor_mat = (
+            np.vstack(global_anchors).astype(np.float32, copy=False) if global_anchors else None
+        )
+        return angle_mat, anchor_mat
 
     def _build_pos_mask(self, pos_filters: Sequence[str]) -> np.ndarray:
         n = len(self.ids)
@@ -632,7 +698,7 @@ class LexiconEngine:
     def search(
         self,
         seeds: Sequence[Mapping[str, Any] | str] | None = None,
-        angles: Sequence[str] | None = None,
+        angles: Sequence[str | Mapping[str, Any]] | None = None,
         regex: str = "",
         obscurity: float = 0.5,
         lateral: float = 0.5,
@@ -757,7 +823,10 @@ class LexiconEngine:
                 if lex_idx is not None:
                     pos_lex_indices.append(lex_idx)
 
-        # Positive gloss_sim
+        # Positive gloss_sim & synonym-centroid deflation (c_syn)
+        pos_seed_ids = {int(self.ids[idx]) for idx in pos_lex_indices}
+        syn_axis = np.zeros(m, dtype=np.float32)
+
         if pos_gloss_list:
             pos_gloss_mat = np.vstack(pos_gloss_list).astype(np.float32, copy=False)
             pos_weights = np.asarray(pos_weights_list, dtype=np.float32)
@@ -767,9 +836,33 @@ class LexiconEngine:
                     np.float32, copy=False
                 )
             else:
-                centroid = (pos_weights[:, None] * pos_gloss_mat).sum(axis=0)
-                centroid = _l2_normalize_vec(centroid)
+                centroid = _l2_normalize_vec((pos_weights[:, None] * pos_gloss_mat).sum(axis=0))
                 gloss_sim = (cand_gloss @ centroid).astype(np.float32, copy=False)
+
+            if lateral_f > 0.0:
+                if n > 40:
+                    if blend_mode == "any":
+                        full_sim = np.max(
+                            (self.gloss_vecs @ pos_gloss_mat.T) * pos_weights[None, :], axis=1
+                        )
+                    else:
+                        full_sim = self.gloss_vecs @ centroid
+                    if pos_lex_indices:
+                        full_sim = full_sim.copy()
+                        full_sim[pos_lex_indices] = -np.inf
+                    k_syn = min(40, n - len(pos_lex_indices))
+                    if k_syn > 0:
+                        top_syn_idx = np.argpartition(-full_sim, k_syn - 1)[:k_syn]
+                        c_syn = _l2_normalize_vec(self.gloss_vecs[top_syn_idx].mean(axis=0))
+                        syn_axis = (cand_gloss @ c_syn).astype(np.float32, copy=False)
+                else:
+                    k_syn = min(40, max(1, min(m, max(3, m // 4))))
+                    if k_syn < m:
+                        top_syn_pos = np.argpartition(-gloss_sim, k_syn - 1)[:k_syn]
+                        c_syn = _l2_normalize_vec(cand_gloss[top_syn_pos].mean(axis=0))
+                    else:
+                        c_syn = _l2_normalize_vec(cand_gloss.mean(axis=0))
+                    syn_axis = (cand_gloss @ c_syn).astype(np.float32, copy=False)
         else:
             gloss_sim = np.zeros(m, dtype=np.float32)
 
@@ -787,16 +880,21 @@ class LexiconEngine:
         else:
             repel_pen = np.zeros(m, dtype=np.float32)
 
-        # Lateral angle chips
-        angle_vecs = self._embed_angles(angles or [])
-        has_angles = angle_vecs is not None and len(angle_vecs) > 0
-        if has_angles and angle_vecs is not None:
-            angle_sim = np.max(cand_gloss @ angle_vecs.T, axis=1).astype(np.float32, copy=False)
-            angle_weight = float(0.28 + 0.22 * lateral_f)
-            angle_contrib = (angle_weight * angle_sim).astype(np.float32, copy=False)
+        # Lateral angle chips: angle centroids + 2nd-highest anchor similarity
+        angle_mat, anchor_mat = self._build_angle_representations(angles or [], pos_seed_ids)
+        has_angles = angle_mat is not None and len(angle_mat) > 0
+        if has_angles and angle_mat is not None:
+            angle_sim = np.max(cand_gloss @ angle_mat.T, axis=1).astype(np.float32, copy=False)
+            if anchor_mat is not None and len(anchor_mat) >= 2:
+                anc_sims = cand_gloss @ anchor_mat.T
+                top2_anc = np.partition(anc_sims, -2, axis=1)[:, -2].astype(
+                    np.float32, copy=False
+                )
+                lat_sim = (0.55 * angle_sim + 0.45 * top2_anc).astype(np.float32, copy=False)
+            else:
+                lat_sim = angle_sim
         else:
-            angle_sim = np.zeros(m, dtype=np.float32)
-            angle_contrib = np.zeros(m, dtype=np.float32)
+            lat_sim = np.zeros(m, dtype=np.float32)
 
         # Wiktionary graph boost (1-hop neighbors + shared non-generic categories)
         if pos_lex_indices:
@@ -834,7 +932,7 @@ class LexiconEngine:
             pos_word_mat = np.vstack(pos_word_list).astype(np.float32, copy=False)
             cand_word = self.word_vecs[cand_idx]
             bare_sim = np.max(cand_word @ pos_word_mat.T, axis=1).astype(np.float32, copy=False)
-            syn_pen = (0.35 * lateral_f * np.maximum(0.0, bare_sim - 0.58)).astype(
+            syn_pen = (0.25 * lateral_f * np.maximum(0.0, bare_sim - 0.58)).astype(
                 np.float32, copy=False
             )
         else:
@@ -868,15 +966,17 @@ class LexiconEngine:
         cand_zipf = self.zipf[cand_idx]
         obscurity_pen = (0.055 * np.abs(cand_zipf - target_zipf)).astype(np.float32, copy=False)
 
-        scores = (
-            gloss_sim
-            - repel_pen
-            + angle_contrib
-            + link_boost
-            - syn_pen
-            - prefix_pen
-            - obscurity_pen
-        )
+        if has_angles:
+            angle_w = max(0.35, 0.85 * lateral_f)
+            base = (
+                (1.0 - 0.65 * lateral_f) * gloss_sim
+                + angle_w * lat_sim
+                - (0.35 * lateral_f) * syn_axis
+            )
+        else:
+            base = gloss_sim - (0.30 * lateral_f) * syn_axis
+
+        scores = base - repel_pen + link_boost - syn_pen - prefix_pen - obscurity_pen
 
         # Sort + lightweight stem-diversity dedup + pagination slice
         page_positions = self._diverse_window(scores, cand_idx, offset=offset, limit=limit)
@@ -888,15 +988,11 @@ class LexiconEngine:
             rarity, rarity_label = _rarity_from_zipf(z)
 
             g_s = float(gloss_sim[pos_i])
-            a_s = float(angle_sim[pos_i])
-            a_c = float(angle_contrib[pos_i])
-            l_b = float(link_boost[pos_i])
+            l_s = float(lat_sim[pos_i])
             b_s = float(bare_sim[pos_i])
             is_nb = bool(cand_is_neighbor[pos_i])
 
-            if has_angles and a_c > 0.0 and (
-                a_s > g_s or (a_c >= l_b and a_s >= max(0.35, g_s - 0.05))
-            ):
+            if has_angles and l_s > g_s - 0.05:
                 origin = "angle"
             elif is_nb:
                 origin = "link"
@@ -979,8 +1075,8 @@ class LexiconEngine:
         self,
         seeds: Sequence[Mapping[str, Any] | str] | None,
         count: int = 8,
-    ) -> list[str]:
-        """Offline fallback returning distinct top Wiktionary domain/category phrases around seeds."""
+    ) -> list[dict[str, str]]:
+        """Offline fallback returning distinct top Wiktionary domain/category {label, query} items."""
         limit = max(1, min(20, int(count)))
         norm_seeds = _normalize_seeds(seeds)
         pos_seeds = [s for s in norm_seeds if s["mode"] != "repel"]
@@ -1052,4 +1148,4 @@ class LexiconEngine:
                     break
 
         ranked = [display_name[k] for k, _ in scores.most_common(limit)]
-        return ranked
+        return [{"label": cat, "query": cat} for cat in ranked]
