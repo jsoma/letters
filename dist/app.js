@@ -307,7 +307,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     regexError: null,
     obscurity: 0.55,
     lateral: 0.55,
-    posFilters: new Set(["noun"]),
+    posFilters: new Set(),
     blend: "centroid",
     hideSeedCompounds: true,
     excludeIds: [],
@@ -2769,7 +2769,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       state.regexError = null;
       state.obscurity = 0.55;
       state.lateral = 0.55;
-      state.posFilters = new Set(["noun"]);
+      state.posFilters = new Set();
       state.blend = "centroid";
       state.excludeIds = [];
       excludeIdsByWord.clear();
