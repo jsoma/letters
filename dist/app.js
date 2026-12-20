@@ -279,8 +279,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   }
 
   const state = {
-    seeds: defaultSeeds(),
-    trail: defaultTrail(),
+    seeds: [],
+    trail: [],
 
     // Zero-LLM lateral steering controls (compass opt-in by default)
     steerToward: "",
@@ -3165,7 +3165,14 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       if (stats && typeof stats.count === "number") {
         el.brandReset.title = `a big bag of letters, shaken! shaken! · ${formatNumber(stats.count)} entries`;
       }
-      runFreshSearch({ autoInspectFirst: true });
+      await randomizeExploration();
+      if (state.seeds.length === 0) {
+        state.seeds = defaultSeeds();
+        state.trail = defaultTrail();
+        renderVibePills();
+        renderBreadcrumbs();
+        runFreshSearch({ autoInspectFirst: true });
+      }
     } catch (err) {
       state.isSearching = false;
       el.loadProgress.hidden = true;
